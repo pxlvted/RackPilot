@@ -159,8 +159,8 @@ server.listen(port,'127.0.0.1',()=>{
  training=require('./training')(nodes,connect,run)
  chat=require('./chat')(nodes,connect,run)
  console.log(origin)
- if(port===3080&&!process.env.RACK_HOME&&process.env.RACK_NETWORK!=='0'){
-  try{require('./dashboard-network').start()}catch(e){console.error('Dashboard HTTP unavailable',e.code||'network configuration error')}
+ if(process.env.RACK_NETWORK==='1'||(port===3080&&!process.env.RACK_HOME&&process.env.RACK_NETWORK!=='0')){
+  try{require('./dashboard-network').start(port)}catch(e){console.error('Dashboard HTTP unavailable',e.code||'network configuration error')}
  }
 })
 

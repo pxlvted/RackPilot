@@ -55,16 +55,36 @@ function gateway(ip,peers,port){
  return server
 }
 
-function start(){
- const peers=new net.BlockList()
- peers.addSubnet('192.168.10.0',24)
- for(const {family,address} of networkInterfaces()['Wi-Fi']||[]){
-  if(family!=='IPv4'||!peers.check(address))continue
-  gateway(address,peers,3080).on('error',e=>console.error('Dashboard HTTP',address,e.code))
-   .listen(3080,address,()=>console.log('http://'+address+':3080'))
+function targets(interfaces){
+ const lan=new net.BlockList(),tail=new net.BlockList(),result=[]
+ lan.addSubnet('10.0.0.0',8)
+ lan.addSubnet('172.16.0.0',12)
+ lan.addSubnet('192.168.0.0',16)
+ tail.addSubnet('100.64.0.0',10)
+ for(const [name,entries] of Object.entries(interfaces)){
+  for(const {family,address,cidr,internal} of entries){
+   if(internal||family!=='IPv4')continue
+   if(/^tailscale/i.test(name)&&tail.check(address)){
+    result.push({name,address,peers:tail})
+   }else if(/^(wi-fi|ethernet|wlan|eth|en|wl)/i.test(name)&&lan.check(address)){
+    const bits=Number(cidr?.split('/')[1])
+    if(!Number.isInteger(bits)||bits<1||bits>32)continue
+    const subnet=new net.BlockList()
+    subnet.addSubnet(address,bits)
+    result.push({name,address,peers:{check:ip=>lan.check(ip)&&subnet.check(ip)}})
+   }
+  }
+ }
+ return result
+}
+
+function start(port=3080){
+ for(const {name,address,peers} of targets(networkInterfaces())){
+  gateway(address,peers,port).on('error',e=>console.error('Dashboard HTTP',address,e.code))
+   .listen(port,address,()=>console.log(name+' http://'+address+':'+port))
  }
 }
-module.exports={start,gateway}
+module.exports={start,gateway,targets}
 if(require.main===module){
  const pid=Number(process.argv[2])
  if(!Number.isSafeInteger(pid)||pid<=0)throw Error('Expected controller PID')
