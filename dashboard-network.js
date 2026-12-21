@@ -1,29 +1,8 @@
-const https=require('node:https'),http=require('node:http'),net=require('node:net')
+const http=require('node:http'),net=require('node:net')
 const {networkInterfaces}=require('node:os')
-const {X509Certificate}=require('node:crypto')
-const {execFileSync}=require('node:child_process')
-const {read,save}=require('./common')
 
-function certificate(addresses){
- let tls=read('dashboard-tls.json')
- const current=tls&&new X509Certificate(tls.cert)
- if(!current||Date.parse(current.validTo)<Date.now()+86400000||!addresses.every(ip=>current.checkIP(ip))){
-  const bin=process.platform==='win32'?'C:/Program Files/Git/usr/bin/openssl.exe':'openssl'
-  const pem=execFileSync(bin,['req','-x509','-newkey','ec','-pkeyopt','ec_paramgen_curve:P-256','-nodes','-keyout','-',
-   '-subj','/CN=Rackpilot','-days','365','-addext','basicConstraints=critical,CA:FALSE','-addext','subjectAltName='+addresses.map(ip=>'IP:'+ip).join(',')],
-   {encoding:'utf8',windowsHide:true,stdio:['ignore','pipe','ignore']})
-  const split=pem.indexOf('-----BEGIN CERTIFICATE-----')
-  if(split<1)throw Error('TLS certificate generation failed')
-  tls={key:pem.slice(0,split),cert:pem.slice(split)}
-  require('node:tls').createSecureContext(tls)
-  save('dashboard-tls.json',tls)
- }
- console.log('Dashboard certificate SHA-256',new X509Certificate(tls.cert).fingerprint256)
- return tls
-}
-
-function gateway(tls,ip,peers,port){
- const host=ip+':'+port,origin='https://'+host,local='127.0.0.1:'+port
+function gateway(ip,peers,port){
+ const host=ip+':'+port,origin='http://'+host,local='127.0.0.1:'+port
  function allowed(req){
   return req.headers.host===host&&peers.check(req.socket.remoteAddress)&&
    (!('origin' in req.headers)||req.headers.origin===origin)
@@ -33,7 +12,7 @@ function gateway(tls,ip,peers,port){
   for(const name of ['cookie','x-rackpilot-user'])if(req.headers[name])headers[name]=req.headers[name]
   return http.request({hostname:'127.0.0.1',port,path:req.url,method:req.method,headers,agent:false})
  }
- const server=https.createServer(tls,async(req,res)=>{
+ const server=http.createServer(async(req,res)=>{
   function fail(status){if(!res.headersSent)res.writeHead(status);res.end()}
   if(!allowed(req)||!/^\/[\w.-]*$/.test(req.url))return fail(403)
   let body
@@ -52,8 +31,6 @@ function gateway(tls,ip,peers,port){
   }else if(req.method!=='GET')return fail(405)
   const proxy=upstream(req,body?{'content-type':'application/json','content-length':body.length}:{})
   proxy.on('error',()=>fail(502)).on('response',reply=>{
-   const cookies=reply.headers['set-cookie']
-   if(cookies)reply.headers['set-cookie']=cookies.map(value=>value+'; Secure')
    res.writeHead(reply.statusCode,reply.headers)
    reply.on('error',()=>res.destroy()).pipe(res)
   }).end(body)
@@ -79,23 +56,15 @@ function gateway(tls,ip,peers,port){
 }
 
 function start(){
- const interfaces=networkInterfaces()
- const targets=[]
- for(const [name,network,bits] of [['Wi-Fi','10.234.160.0',19],['Tailscale','100.64.0.0',10]]){
-  const peers=new net.BlockList()
-  peers.addSubnet(network,bits)
-  for(const {family,address} of interfaces[name]||[]){
-   if(family==='IPv4'&&peers.check(address))targets.push({address,peers})
-  }
- }
- if(!targets.length)return
- const tls=certificate(targets.map(t=>t.address))
- for(const {address,peers} of targets){
-  gateway(tls,address,peers,3080).on('error',e=>console.error('Dashboard HTTPS',address,e.code))
-   .listen(3080,address,()=>console.log('https://'+address+':3080'))
+ const peers=new net.BlockList()
+ peers.addSubnet('192.168.10.0',24)
+ for(const {family,address} of networkInterfaces()['Wi-Fi']||[]){
+  if(family!=='IPv4'||!peers.check(address))continue
+  gateway(address,peers,3080).on('error',e=>console.error('Dashboard HTTP',address,e.code))
+   .listen(3080,address,()=>console.log('http://'+address+':3080'))
  }
 }
-module.exports={start,gateway,certificate}
+module.exports={start,gateway}
 if(require.main===module){
  const pid=Number(process.argv[2])
  if(!Number.isSafeInteger(pid)||pid<=0)throw Error('Expected controller PID')
