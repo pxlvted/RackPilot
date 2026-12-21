@@ -1,0 +1,108 @@
+const selected=new Set()
+function memoryLabel(n){
+ const g=n.gpus?.[0]
+ return Number.isFinite(g?.total)&&Number.isFinite(g.used)?(Math.max(0,g.total-g.used)/1024).toFixed(1)+' GiB free':''
+}
+function stageDetails(stages){
+ const fmt=v=>(v/1024**3).toFixed(2)+' GiB'
+ return stages.map(d=>{
+  const memory=d.free===null?'CPU fallback':fmt(d.estimated)+' estimated · '+fmt(d.free)+' free at launch'
+  const bar=d.free===null?'':'<div class="bar"><div style="width:'+Math.min(100,d.estimated/d.free*100)+'%"></div></div>'
+  return '<div class="assignment"><b>'+esc(d.name)+'</b> · '+esc(d.device)+'<br>Layers '+(d.layers[0]+1)+'–'+d.layers[1]+' · '+(d.layers[1]-d.layers[0])+' total'+bar+'<span>'+memory+'</span></div>'
+ }).join('')
+}
+let latest={},preview={}
+function available(n){return state(n)==='Idle'&&(demo||n.sharedTraining)}
+function picker(n,i){
+ const text='<small>NODE / '+String(i+1).padStart(2,'0')+'</small>'
+ if(page!=='Cluster')return text
+ return '<label class="pick" title="'+(available(n)?'Include in shared training':state(n)==='Idle'?'Upgrade the agent':'Only idle computers can join')+'"><input type="checkbox" aria-label="Select '+esc(n.name)+'" '+(selected.has(n.pin)?'checked ':'')+(available(n)?'':'disabled')+'>'+text+'</label>'
+}
+function team(){
+ const all=demo?samples:real
+ for(const pin of selected)if(!all.some(n=>n.pin===pin&&available(n)))selected.delete(pin)
+ const idle=all.filter(available)
+ $('team').hidden=page!=='Cluster'
+ $('hint').textContent=selected.size+' selected · '+(all.some(n=>state(n)==='Idle'&&!available(n))?'Update older agents to enable selection':'Choose one or more idle computers')
+ $('selectIdle').textContent=selected.size?'Clear selection':'Select idle'
+ $('selectIdle').disabled=!idle.length
+ $('train').textContent=selected.size>1?'Train together':'Train model'
+ $('train').disabled=selected.size===0||(!demo&&latest.active)
+ const r=demo?preview:latest
+ $('training').innerHTML=!r.id||page==='Terminal'?'':'<div class="row"><b>'+esc(r.name)+' · '+esc(r.status)+'</b>'+(r.active?'<button id="cancelTraining">Stop training</button>':'')+'</div><p>'+r.names.map(esc).join(' + ')+' · Step '+r.step+' / '+r.steps+(r.loss!=null?' · Loss '+r.loss.toFixed(4):'')+'</p><progress value="'+r.step+'" max="'+r.steps+'"></progress>'+(r.devices?'<p>'+esc(r.repo||'')+' '+r.devices.map(esc).join(' · ')+'</p>':'')+(r.storageWarning?'<p>'+esc(r.storageWarning)+'</p>':'')+(r.reason?'<p>'+esc(r.reason)+'</p>':'')+(r.file?'<p>Saved model</p><code>'+esc(r.file)+'</code>':'')
+ if(r.stages&&page!=='Terminal'){
+  const summary=$('training').querySelector('progress + p')
+  if(summary)summary.innerHTML=esc(r.repo)+' · Automatic placement'
+  summary?.insertAdjacentHTML('afterend','<div class="assignments">'+stageDetails(r.stages)+'</div>')
+ }
+ if(r.active&&page!=='Terminal'&&r.savedAt)$('training').insertAdjacentHTML('beforeend','<p>'+(r.restored?'Restored from disk · ':'')+'Step '+Number(r.step)+' saved to disk at '+new Date(r.savedAt).toLocaleTimeString()+' · '+Number(r.recoveries||0)+' redistribution attempts</p>')
+ if($('cancelTraining'))$('cancelTraining').onclick=async()=>{latest=await api('cancel',{id:r.id});team();refresh()}
+}
+$('grid').onchange=e=>{
+ if(!e.target.matches('.pick input'))return
+ const pin=e.target.closest('article').dataset.id
+ if(e.target.checked)selected.add(pin);else selected.delete(pin)
+ team()
+}
+$('selectIdle').onclick=()=>{
+ if(selected.size)selected.clear();else (demo?samples:real).filter(available).forEach(n=>selected.add(n.pin))
+ render()
+}
+$('train').onclick=()=>{
+ const pins=[...selected],names=pins.map(pin=>(demo?samples:real).find(n=>n.pin===pin).name)
+ modal('Train one model','<p>'+names.map(esc).join(' + ')+'</p><p>'+(demo?'Preview only. No model or file will be created.':'Requires PyTorch on every node. Each worker receives a different part of your text. Keep the controller running.')+'</p><label>Model name<input id="modelName" required maxlength="80" value="Cluster language model"></label><label>Training text<textarea id="corpus" required></textarea></label><label>Or import a UTF-8 text file (up to 3 MB)<input id="upload" type="file" accept=".txt,text/plain"></label><label>Training steps<input type="number" id="steps" min="1" max="10000" required value="100"></label>',demo?'Preview run':pins.length===1?'Start training':'Start shared training',async()=>{
+ const text=$('corpus').value,steps=Number($('steps').value),name=$('modelName').value
+ if(new TextEncoder().encode(text).length<49*pins.length)throw Error('Add at least 49 bytes of text per computer')
+ const hf=$('method').value==='hf'
+ const options=hf?{repo:$('repo').value.trim(),allowCPU:$('allowCPU').checked}:{}
+ if(hf&&!demo&&real.some(n=>pins.includes(n.pin)&&!n.hfPipeline))throw Error('Update join-cluster.js on every selected computer first.')
+ if(hf&&!options.repo.includes('/'))throw Error('Select a repository or paste an owner/model ID')
+ if(demo)preview={id:'demo',name,names,steps,step:steps,status:'Demo preview · simulated'}
+ else latest=await api('train',{name,text,steps,pins,...options})
+ selected.clear()
+ })
+ setupHub(pins)
+ $('corpus').value='The cluster wakes at dawn. Each computer learns from a different page, and together they tell a story.\n'.repeat(Math.max(4,pins.length))
+ $('upload').onchange=async e=>{
+ const f=e.target.files[0];if(!f)return
+ if(f.size>3000000){$('error').textContent='Choose a smaller file';$('corpus').value='';return}
+ $('corpus').value=await f.text();$('error').textContent=''
+ }
+}
+async function progress(){
+ try{const was=latest.active;latest=await api('progress');team();if(was&&!latest.active)refresh()}catch{}
+ setTimeout(progress,latest.active?900:5000)
+}
+progress()
+
+function setupHub(pins){
+ const nodes=(demo?samples:real).filter(n=>pins.includes(n.pin))
+ const memory=nodes.map(n=>esc(n.name)+' · '+(memoryLabel(n)||'VRAM unknown')).join('<br>')
+ const explain=$('body').querySelectorAll('p')[1],original=explain.textContent
+ explain.insertAdjacentHTML('beforebegin',`<label>Training method<select id="method"><option value="small">Small GRU · from scratch</option><option value="hf">Hugging Face · sharded LoRA</option></select></label>
+ <div id="hfOptions" hidden>
+ <p>Layers are assigned automatically using free VRAM at launch. Training reserves extra space for gradients and optimizer state.</p><p>${memory}</p>
+ <label>Search the Hub or paste an owner/model ID</label>
+ <div class="row"><input id="repo" value="Qwen/Qwen2.5-0.5B" autocomplete="off" aria-label="Hugging Face model"><button type="button" id="lookup">Search</button></div>
+ <select id="results" hidden aria-label="Search results"></select>
+ <p id="hubStatus"></p><p>Unquantized Llama, Mistral, Qwen2 and Qwen3 text models with safetensors. Each worker downloads the base weights. Check model terms and available RAM first.</p>
+ <label class="pick"><input type="checkbox" id="allowCPU">Allow CPU workers when CUDA is unavailable</label>
+ </div>`)
+ $('method').onchange=()=>{
+  const hf=$('method').value==='hf'
+  $('hfOptions').hidden=!hf
+  $('modelName').value=hf?'LoRA fine-tune':'Cluster language model'
+  explain.textContent=hf&&!demo?'Requires PyTorch, Transformers and Accelerate on each node. Saves the LoRA adapter on each participating worker.':original
+ }
+ $('lookup').onclick=async()=>{
+  const status=$('hubStatus'),results=$('results'),repo=$('repo')
+  status.textContent='Searching…';results.hidden=true
+  try{
+   const ids=await api('hub',{query:repo.value.trim()})
+   results.replaceChildren(new Option('Choose a result…',''),...ids.map(id=>new Option(id,id)))
+   results.hidden=!ids.length
+   status.textContent=ids.length?'Compatibility is checked when training starts.':'No results. You can enter an exact ID.'
+   results.onchange=()=>{if(results.value)repo.value=results.value}
+  }catch{status.textContent='Search unavailable. Enter the full repository ID directly.'}
+ }
+}

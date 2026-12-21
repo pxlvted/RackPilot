@@ -1,0 +1,131 @@
+const {randomUUID}=require('crypto')
+const {read}=require('./common')
+const disk=require('./recovery')
+const pool=require('./pool')
+function training(nodes,connect,probe){
+ let starting=false
+ let current=disk.read('training')||read('latest-training',null),control
+ if(current?.active)resume(current)
+ async function resume(target){
+  try{
+   let saved={},data
+   if(target.remote){
+    data=await pool.get(target.id,'corpus.txt')
+    const snapshot=pool.objects().find(o=>o.id===target.id&&o.name==='checkpoint.json')
+    if(snapshot){
+     saved=JSON.parse(await pool.get(target.id,'checkpoint.json'))
+     Object.assign(target,snapshot.meta)
+    }else if(target.step)throw Error('Missing recovery checkpoint')
+   }else{
+    ;({saved,data}=disk.recover(target))
+    const dataFile=await pool.put(target,'corpus.txt',data)
+    if(target.step)await pool.put(target,'checkpoint.json',Buffer.from(JSON.stringify(saved)),{step:target.step,loss:target.loss,revision:target.revision,layerCount:target.layerCount})
+    if(target!==current||!target.active)return
+    Object.assign(target,{dataFile,remote:true})
+    disk.training(target)
+   }
+   if(!target.active||target!==current)return
+   current.restored=true;current.status='Restoring from disk'
+   train(current,nodes.filter(n=>current.pins.includes(n.pin)),data,saved)
+  }catch(e){
+   if(target!==current||!target.active)return
+   target.reason=e.message
+   if(target.remote||e.checkpoint){target.status='Waiting for storage';setTimeout(()=>resume(target),15000).unref()}
+   else{target.active=false;target.status='Recovery failed'}
+  }
+ }
+ async function train(run,selected,data,saved={}){
+  async function commit(next,loss){
+   if(!run.active||current!==run)throw Error('Stopped')
+   const state={...run,step:run.step+1,loss}
+   if(run.remote){
+    const {step,loss,layerCount,revision}=state
+    await pool.put(run,'checkpoint.json',Buffer.from(JSON.stringify(next)),{step,loss,layerCount,revision})
+    if(!run.active||current!==run)throw Error('Stopped')
+   }
+   state.storageWarning=run.storageWarning
+   disk.training(state)
+   Object.assign(saved,next)
+   Object.assign(run,state)
+  }
+  async function execute(workers,ctl){
+   const corpus=pool.objects().find(o=>o.id===run.id&&o.name==='corpus.txt')
+   if(run.pins.some(pin=>!corpus?.locations.some(t=>t.pin===pin)))run.dataFile=await pool.put(run,'corpus.txt',data)
+   if(run.repo)return require('./finetune')(run,workers,data,pool,saved,ctl,commit)
+   const ready=await Promise.all(workers.map((send,i)=>send({op:'init',leader:i===0,resume:i===0?saved.gru:undefined})))
+   run.devices=ready.map(r=>r.device)
+   let weights=ready[0].weights
+   ctl.ready();run.status='Training'
+   const size=Math.floor(data.length/workers.length)
+   for(let step=run.step;step<run.steps;step++){
+    ctl.boundary()
+    const replies=await Promise.all(workers.map((send,i)=>{
+     const batch=Array.from({length:8},(_,j)=>{
+      const offset=i*size+Math.floor(Math.random()*(size-48))
+      return Array.from(data.subarray(offset,offset+49))
+     })
+     return send({op:'batch',weights,data:batch})
+    }))
+    const mean=Buffer.alloc(Buffer.from(weights,'base64').length)
+    let loss=0
+    for(const reply of replies){
+     const g=Buffer.from(reply.gradient,'base64')
+     if(g.length!==mean.length||!Number.isFinite(reply.loss))throw Error('Invalid gradient or loss')
+     for(let k=0;k<mean.length;k+=4)mean.writeFloatLE(mean.readFloatLE(k)+g.readFloatLE(k)/workers.length,k)
+     loss+=reply.loss/workers.length
+    }
+    const next=await workers[0]({op:'update',gradient:mean.toString('base64')})
+    if(!next.moments)throw Error('Missing optimizer state')
+    await commit({gru:next},loss);weights=next.weights
+   }
+   const {checkpoint}=await workers[0]({op:'save'})
+   if(!run.active)return
+   const file=await pool.put(run,'model.pt',Buffer.from(checkpoint,'base64'))
+   if(!run.active)return
+   run.file=file;run.status='Completed'
+  }
+  try{
+   const group=require('./elastic')(run,nodes,selected,connect,probe,execute,run.repo?Infinity:Math.floor(data.length/49))
+   control=group.ctl
+   await group.done
+  }catch(e){if(run.active){run.status=e.checkpoint?'Checkpoint failed':'Failed';run.reason=e.message}}
+  finally{
+   run.active=false
+   if(current===run&&run.status!=='Checkpoint failed'&&run.status!=='Stopped'){
+    try{disk.training(run)}catch(e){run.status='Checkpoint failed';run.reason=e.message}
+   }
+  }
+ }
+ return async function handle(a){
+  if(a.op==='progress')return current||{}
+  if(a.op==='cancel'){
+   if(current?.active&&current.id===a.id){
+    disk.training({...current,active:false,status:'Stopped'})
+    current.active=false;current.status='Stopped';control?.stop()
+   }
+   return current||{}
+  }
+  if(current?.active)throw Error('A shared run is already active')
+  if(!Array.isArray(a.pins)||new Set(a.pins).size!==a.pins.length||a.pins.length===0)throw Error('Select one or more distinct computers')
+  const selected=a.pins.map(pin=>nodes.find(n=>n.pin===pin))
+  if(selected.includes(undefined))throw Error('Unknown node')
+  if(!Number.isInteger(a.steps)||a.steps<1||a.steps>10000)throw Error('Use 1–10,000 steps')
+  if(a.repo!==undefined&&(!/^[a-zA-Z0-9][\w.-]*\/[a-zA-Z0-9][\w.-]*$/.test(a.repo)||a.repo.length>160||a.repo.includes('..')))throw Error('Use a Hugging Face owner/model ID')
+  const data=Buffer.from(a.text||'')
+  if(data.length<selected.length*49)throw Error('Provide at least 49 bytes of text per node')
+  const next={id:randomUUID(),repo:a.repo,allowCPU:a.allowCPU===true,active:true,name:String(a.name||'Shared model').slice(0,80),pins:a.pins,names:selected.map(n=>n.name),status:'Connecting',step:0,steps:a.steps,excludedPins:nodes.filter(n=>!a.pins.includes(n.pin)).map(n=>n.pin)}
+  next.remote=true
+  if(starting)throw Error('Training is starting')
+  starting=true
+  try{next.dataFile=await pool.put(next,'corpus.txt',data)}
+  finally{starting=false}
+  disk.training(next)
+  current=next
+  train(current,selected,data)
+  return current
+ }
+}
+module.exports=training
+
+
+

@@ -1,0 +1,199 @@
+# Rackpilot
+
+Use Node.js 24 or newer on the controller for built-in SQLite. On this Windows computer double-click Start-Dashboard.cmd, or run npm start in this directory and open http://127.0.0.1:3080. If installing from source first run npm ci --ignore-scripts. Keep the controller console open. The dashboard listens only on loopback. Anyone with access to your local desktop or local processes may control the cluster.
+
+## Add a Linux computer
+
+### SSH setup
+
+Open **Add node → Install and link via SSH**. Enter a reachable IPv4 or IPv6 address (public or private), existing SSH port (usually 22), username and password. Compare the displayed SHA256 host fingerprint with the server's host key from a trusted console before confirming. Setup requires SSH password login and root, sudo using that same password, or passwordless doas. Use the manual method for interactive MFA or a separate administrator password.
+
+Keep the dashboard process running. The login password is used in memory for this setup only. The installer runs with administrator privileges, creates or uses the rackpilot service account and downloads several GB. The worker binds to 127.0.0.1:7822. Pairing, terminal, storage, jobs and updates go through the SSH host and port you entered. No worker firewall rule is required. SSH setup installs netcat-openbsd and adds a restricted key tagged rackpilot-worker-tunnel in the login account's ~/.ssh/authorized_keys. OpenSSH must accept public keys and forced commands for this account. The key only connects to the local worker. The controller verifies both the SSH host and worker identity. Back up the controller's ssh-tunnel key with its profile. To revoke the tunnel, remove the tagged entry on the server. Removing the dashboard card alone keeps the remote setup intact.
+
+For older direct connections, use Reinstall and relink while idle to switch to SSH management. Confirm the worker is online through the SSH port before retiring any old firewall rules. Reopen SSH setup to check progress. Use Update all workers for later program upgrades.
+
+### Transfer an existing Linux worker
+
+In **Add node → Install and link via SSH**, enter the Linux administrator login and select **Reinstall and relink an existing worker**. Verify the SSH host fingerprint and confirm the transfer. Finish jobs first. Reinstallation stops the managed service and may interrupt jobs, terminals and storage access. An installation failure can leave the service stopped. Check the logs before retrying.
+
+This supports Rackpilot-managed systemd and Alpine Docker installs. The installer reuses the service profile, verifies the AI environment, then replaces the saved controller public key. It keeps the worker host key and storage folders. The old dashboard loses worker access but retains its node entry and local catalog. Transferring a worker does not migrate a dashboard catalog, jobs or history. Keep the entered SSH port accessible. If verification fails after installation, correct connectivity and retry with the same checkbox.
+
+### Manual setup
+
+1. Open **Add node → Copy install command** or open Rackpilot-Linux.html locally and use its copy button. Rackpilot-Linux.txt contains the same command. Paste the entire block once into a POSIX shell such as Bash or ash and press Enter. It is one shell command with a wrapped data block. Keep the final RACKPILOT_INSTALL line intact.
+2. The command embeds only worker code and package metadata. It contains no controller address, credentials or expiring URL. The dashboard can be offline. The installer checks the embedded archive, downloads public dependencies and sets up a boot service. Use your own trusted copy. The checksum protects against a broken paste, not deliberate replacement of the whole command.
+3. Run as a regular user with sudo or doas, or as root. Root installs use a dedicated rackpilot account under /home/rackpilot. Other installs use the current account. Finish existing jobs and stop older manual workers before updating. Keep the same account for upgrades. Reserve several GB for AI downloads. Model weights, Hugging Face permissions and GPU drivers are separate.
+4. To manage a computer later, allow inbound TCP 7822 on the worker from the controller over a trusted LAN or VPN. The installer never contacts the controller. Pairing and management require the controller to reach the worker. Never forward the port to the public internet. Paste one reachable key into **Add node** within 15 minutes. Restart the worker to refresh expired invitations, then read ~/.rackpilot/agent-status under the installation account. Only pair trusted computers because they may receive active training data and chat content.
+
+### Supported Linux setups
+
+Use current x86-64 or ARM64 installations. Public software sources include the OS package repositories, Node.js, npm, GitHub, PyPI, PyTorch and Docker Hub on Alpine. Installation depends on available packages and network access.
+
+- Ubuntu, Debian and Linux Mint use a native systemd service. The installer adds a private Node.js runtime, Python environment and PyTorch dependencies under ~/.rackpilot. Restart with sudo systemctl restart rackpilot-worker. Disable with sudo systemctl disable --now rackpilot-worker.
+- Alpine Linux uses OpenRC and Docker. Enable the Alpine community repository if apk cannot find Docker. The installer enables Docker at boot and runs a non-root Debian container with host networking and a restart policy. It mounts the worker directory at /worker and explicitly shared storage folders. Dashboard shell sessions and jobs operate inside the container. To use CUDA, the host must already support the NVIDIA container runtime. Restart with docker restart rackpilot-worker. Stop with docker stop rackpilot-worker. Use root, sudo or doas as required. Stopping the worker leaves Docker enabled for any other containers.
+
+The original standalone join-cluster.js remains available for manual installation with Node.js 22 or newer. Manual installations need separate AI dependencies. Protect ~/.rackpilot because it contains credentials. Removing a dashboard card alone does not revoke access.
+
+### Rebuild and test
+
+After worker edits, run node linux-command.js to regenerate both standalone copy files. The dashboard generates the command from the current sources. Run node check-install-ui.js to compare both files and the dashboard clipboard. The original Windows and macOS setup templates remain in the project. The Add node dialog no longer starts a download server.
+
+## Run work
+
+Exit demo to see real nodes. Select Run job and choose a preset. PyTorch GPU check requires Python and torch. Python training expects your own train.py, environment and dataset already on the node. Edit the command to match your script, or choose Ollama server if installed. Use absolute paths for virtual environments. Each node accepts one managed foreground job at a time. View logs shows the last 16,000 characters. Stop job requests termination of the process tree. Stop jobs before restarting the agent. Job history is in memory and detached processes may survive shutdown.
+
+The Terminal tab opens one SSH shell at a time with the agent user's full permissions. Windows uses a line-oriented PowerShell session with limited interactive editing. Unix uses a Python PTY. NVIDIA telemetry needs nvidia-smi. Cards show the first GPU and details list all detected GPUs. CPU-only nodes can still run jobs. Run job remains independent. Use Train together for the shared model below.
+
+## Development
+
+Run node bundle.js after agent or common changes. It packages the agent and dependency sources including license files. npm test starts an isolated loopback controller and bundled agent on ports 13080 and 17822. With a fresh empty dashboard running on 3080, node check-ui.js exercises demo controls in Edge.
+
+
+## Using a single server
+
+Pair one server. It stores files locally by default. Select the idle server and choose **Train model** or **Run & chat**. Finish training before hosting on that worker. The whole model must fit on the selected device. Enable CPU fallback for a CPU-only machine.
+
+## Train one shared text model
+
+1. Stop any previous agent after finishing its jobs. Replace join-cluster.js on each worker and restart it with the same account. Pairing is retained. Install PyTorch in the worker Python environment. Verify with `python -c "import torch; print(torch.__version__,torch.cuda.is_available())"`. The default interpreter is python on Windows and python3 on Unix. Set RACK_PYTHON to the interpreter path before starting the agent to use a virtual environment.
+2. In Cluster, exit demo and tick one or more idle nodes. Choose Train model or Train together. Replace the example with your own UTF-8 training text or import a plain text file. The request limit is 4 MiB including JSON escaping. Aim for at least several thousand bytes per worker. Choose a model name and steps, then start. The model starts from scratch.
+3. Keep the controller and all agents running. The browser may close. The panel reports the last completed step and mean cross-entropy loss. Stop training cancels the whole run. If a worker disconnects, the controller restores the last completed step on available workers. One shared training run can be active at a time. Its latest committed step is saved on the participating workers.
+4. The final PyTorch state dictionary is saved on the participating workers. Locate the file ending in -model.pt for the displayed run ID. To generate 200 bytes on a machine with PyTorch, copy trainer.py and the .pt file there and run the command below.
+
+    python trainer.py "path/to/model.pt" "Once upon a time"
+
+This is synchronous data parallel training for the included byte-level GRU. Each machine holds a full model and processes eight random 48-byte sequences from its own equal contiguous shard per step. Any trailing bytes left over after the equal split are ignored. The controller averages gradients equally and the first selected worker applies AdamW. Updated parameters go back to every worker on the next step. All messages use the existing SSH port. Only use trusted workers and data you can share with them.
+
+Each worker uses its first available CUDA device or CPU. The slowest worker and network can limit speed. This does not combine VRAM, distribute arbitrary scripts, or fine-tune existing LLMs. The small model learns byte patterns and may output invalid UTF-8 or nonsense, particularly on short runs.
+
+Run node test-training.js with Python and PyTorch installed for the two-agent integration test.
+
+## Hugging Face model-parallel fine-tuning
+
+1. Use a clean Python environment on each worker with a CUDA-enabled build of PyTorch for its GPU. Install the text dependencies with `python -m pip install -r requirements-hf.txt`. Verify `python -c "import torch; print(torch.cuda.is_available())"`. Set RACK_PYTHON to that interpreter before launching the updated join-cluster.js. On Linux the default is python3. Each agent uses its first visible CUDA GPU. CUDA_VISIBLE_DEVICES can select a different one.
+2. For gated or private repositories, obtain access and authenticate on the model storage server, or on each worker when storage is independent, with `hf auth login`. Hub search is public and sends your search term to Hugging Face. Paste a private owner/model ID directly. No Hub credentials are collected in the dashboard.
+3. Select one or more idle workers and choose Train model or Train together, then Hugging Face · sharded LoRA. Search for a model or paste its ID. Use unquantized causal language models with model_type llama, mistral, qwen2 or qwen3, standard Transformers code and safetensors. Other architectures, remote Python code, multimodal models and quantized weights are unsupported. Search results may include incompatible models. Try a few steps first. For an inexpensive connectivity test use hf-internal-testing/tiny-random-LlamaForCausalLM, which has random weights and cannot generate useful text.
+4. Replace the example text with your own plain UTF-8 corpus. For instruction tuning, format examples using the model's chat template beforehand. This trains on all next tokens, including prompts. The controller sends the text to the first worker. Other workers receive token IDs and activations. Only use trusted machines. A model download can take time. The training panel reports the model revision in the saved config, assigned layers, loss, step and final controller folder. If a worker disconnects, leave the controller running while it restores the last confirmed step.
+5. The completed LoRA adapter is available directly from Chat. For external use, copy the two files ending in -adapter_model.safetensors and -adapter_config.json for the same run ID into one folder and remove the ID and checksum prefixes. Use that folder with Transformers and PEFT.
+
+```python
+import json
+from pathlib import Path
+from transformers import AutoModelForCausalLM, AutoTokenizer
+from peft import PeftModel
+
+folder = Path("path/to/adapter")
+config = json.loads((folder / "adapter_config.json").read_text())
+repo = config["base_model_name_or_path"]
+revision = config["revision"]
+tokenizer = AutoTokenizer.from_pretrained(repo, revision=revision)
+base = AutoModelForCausalLM.from_pretrained(repo, revision=revision, use_safetensors=True, dtype="auto")
+model = PeftModel.from_pretrained(base, str(folder)).eval()
+tokens = tokenizer("Once upon a time", return_tensors="pt")
+print(tokenizer.decode(model.generate(**tokens, max_new_tokens=40)[0]))
+```
+
+### Capacity and performance
+
+The first worker resolves the Hub commit and all workers load the same revision. Each downloads and initially loads the full checkpoint on CPU, so allow full checkpoint disk space and enough system memory on every computer. The worker keeps only its consecutive block of decoder layers before moving weights to the GPU. The first also holds the embeddings and the last holds the output head and final normalization. Rackpilot measures free CUDA memory after staging the checkpoint and automatically assigns contiguous blocks. It can reorder workers to put embeddings and the output head on suitable devices. A smaller GPU can run out of memory even if the total appears sufficient. For example, two 8 GiB GPUs cannot fit a single layer requiring 10 GiB. Launch estimates use free memory, while selection previews use the most recent first-GPU telemetry and may differ if CUDA_VISIBLE_DEVICES is set.
+
+Each step processes one random window of up to 64 next-token predictions. Frozen weights use BF16 where available, otherwise FP16 on CUDA or FP32 on optional CPU workers. Trainable rank-8 LoRA matrices on query and value projections use FP32 and AdamW at 0.0002. Stages run sequentially and exchange activations and gradients over the existing SSH connections. This trades speed for capacity. No additional listening port is required. Worker and controller recovery use the same disk checkpoint.
+
+Run `node test-hf.js` for an offline four-layer fixture or `node test-hf.js hf-internal-testing/tiny-random-LlamaForCausalLM` for a public download. The tests launch two loopback agents and check for nonzero adapter updates in every decoder layer.
+
+## Host a sharded model and chat
+
+Use the same Python setup and updated join-cluster.js as Hugging Face training. Each worker needs access to the shared model or the Hub and enough CPU memory and disk space to load the full checkpoint. The model is split before moving layers onto GPUs. A CUDA worker uses its first visible GPU. Each assigned block, its key/value cache and any embedding or output weights must fit on that device. Use trusted computers only. Workers process sensitive prompts, token IDs and intermediate model states.
+
+1. Select one or more idle computers in Cluster and click **Run & chat**, or open **Chat** and pick the computers there. Demo nodes cannot host a model.
+2. Search for an instruction-tuned checkpoint or paste its owner/model ID. Alternatively choose a Rackpilot LoRA adapter by repository and date. The dashboard uses the adapter's pinned base revision and sends each computer only its matching adapter layers.
+3. Click **Load model** or **Load across computers**. The controller keeps the model running and displays the assigned layer ranges. Enable CPU fallback only if you want to include machines without CUDA. A failed load releases the other stages. Check the error panel for dependency, access and memory issues.
+4. Send with Enter or add a line with Shift+Enter. Temperature 0 uses greedy decoding. Increase it for more varied replies. Stop interrupts generation after the current pass. New chat clears the transcript while keeping weights loaded. Unload model ends the session. Closing a browser tab leaves the model running until unload or controller shutdown.
+
+One chat session is shared across local dashboard tabs. The active conversation is saved locally until you clear it or unload the model. The prompt is rebuilt each turn with the tokenizer's chat template when available, otherwise plain role labels. The total context including requested reply is capped at 4,096 tokens or the model limit if lower. Up to 1,024 new tokens can be requested. Each worker caches attention keys and values during a reply. Every token travels sequentially through all stages over SSH. Expect slower replies on high-latency networks. No extra listening port is required.
+
+Use node test-chat.js to test a locally generated adapter on two agents. For a browser test with a public checkpoint, run node test-chat-ui.js HuggingFaceTB/SmolLM2-135M-Instruct with Edge installed.
+
+
+
+## Automatic GPU placement
+
+Restart every selected worker with the latest join-cluster.js. No additional configuration is needed for Hugging Face LoRA training or chat. The small GRU mode still replicates the model for data parallelism.
+
+At each load, Rackpilot measures free memory on each worker's first visible CUDA GPU using PyTorch. It budgets for the largest decoder layer, the embedding and output weights, and mode-specific extras. Chat includes the key/value cache up to the session context limit. Training includes activations, LoRA gradients and optimizer memory. The planner also reserves the larger of 10% or 384 MiB for chat and 15% or 512 MiB for training. Each selected node must fit at least one whole layer. If CPU fallback is enabled, CPU workers receive one layer each and share any overflow after GPUs reach estimated capacity. CPU-only groups split evenly.
+
+The assignment panels display estimated usage and free memory measured before placement. Estimates are conservative and cannot guarantee a fit. The agent checks memory again before moving weights to CUDA. Worker membership changes trigger a new placement calculation. If the remaining memory is insufficient, free VRAM or pair another worker. The controller retries automatically.
+
+Run node test-placement.js for synthetic mixed-memory tests and node check-placement-ui.js for the two placement panels in Edge with the controller running on port 3080.
+
+
+## Automatic redistribution and recovery
+
+Replace join-cluster.js on every computer and restart the agent before launching new runs. Use the existing account to retain pairing. This applies to shared GRU training, sharded Hugging Face LoRA training and hosted Chat. Standalone shell commands and SSH terminals cannot be migrated.
+
+Start with one or more selected workers. During a run, Rackpilot watches for lost connections, returning participants and newly paired idle workers. Existing computers you did not select remain excluded. Pair only trusted workers because pairing during a run can immediately share model data, prompts and training examples with that computer. A worker belongs to only one job at a time. There cannot be more model stages than decoder layers. If a new worker cannot load the model, Rackpilot can retry without it.
+
+Redistribution temporarily pauses work and reloads the model. One remaining computer can take over if it has sufficient memory. With no workers or insufficient capacity, the controller waits and retries automatically. A returning worker or newly paired replacement can bring the job back online. An intentional stop or unload ends recovery.
+
+- Training commits a step only after the controller receives updated weights and optimizer state. For LoRA it stores each layer by its original index, so the next placement can use different layer boundaries. A partially computed step may run again. Transferring snapshots every step costs bandwidth and controller RAM.
+- Chat keeps the transcript and exact prompt and generated token IDs on the participating workers. When a worker changes, Rackpilot rebuilds attention caches by replaying those IDs and continues the reply. Future sampled tokens can differ after a restart.
+- Closing the browser is fine. When the controller restarts, it restores active training and hosted chat. Explicit Stop training and Unload model end automatic recovery. Completed models and adapters remain on disk.
+
+Run node test-elastic.js for a two-agent LoRA and chat failure test with a local tiny model. Run node test-grow.js to pair a third worker during GRU training and then disconnect the leader.
+
+
+## Controller restart and disk recovery
+
+On this PC the current Windows user has a Rackpilot controller shortcut in the Startup folder. At sign-in it starts node supervisor.js minimized, without opening a browser. Start-Dashboard.cmd and npm start use the same supervisor. It relaunches a crashed controller with backoff. If you close the supervisor itself, launch Rackpilot again or sign in again. To disable automatic sign-in startup run .\Startup.ps1 -Remove in PowerShell. Run .\Startup.ps1 to install or refresh the shortcut if you move the folder or change Node installations.
+
+The supervisor never starts a second controller on a port already in use. Keep the same user profile, project files, agent credentials and model access. Agents must be running and reachable. When the dashboard reloads, open Chat to see the restored transcript. Recovery can take as long as loading the model, and the controller waits for eligible workers if necessary.
+
+- The dashboard keeps pairing keys, server settings, a catalog of object IDs and checksums, and job progress metadata in its profile. Back up the profile including recovery.sqlite and its WAL. The catalog is necessary to find the replicas. Data is transferred over authenticated SSH and passes through dashboard RAM.
+- Datasets, optimizer and weight snapshots, model exports, chat state and base model files are written to selected worker drives. Recovery replays the saved token IDs and uses the last saved model state. Keep these drives private. Files are not encrypted at rest by Rackpilot.
+- A completed step or visible chat token requires at least one saved copy. Insufficient storage can stop a job. Reconnect the drives and restart the dashboard to restore the last saved active run. Ending a run or unloading a chat stops automatic recovery. Files may remain on storage servers.
+- Standalone shell commands, SSH sessions and arbitrary third-party training scripts do not support controller recovery. Their own checkpoint and restart mechanisms still apply.
+
+Run node test-restart.js to kill and restore a controller during LoRA training and generation, while idle and after unload. Run node test-supervisor.js to exercise automatic process restart and GRU recovery. Both use temporary profiles and isolated loopback ports.
+
+## Worker-local AI files
+
+Select the workers for a job. No storage server or copy count is required. Each participating worker caches the base model and saves training text, rolling checkpoints, model exports or chat state locally. The controller keeps metadata, including file locations and checksums. New jobs ignore former storage pool settings. No background replication or repair runs.
+
+On each server, open **… → Storage** to change the local folders. By default, training text uses the worker profile's data folder and checkpoints, exports and chat use output. Model weights use the Hugging Face cache. Files carry a run ID and checksum prefix. Keep sufficient space on each participating machine.
+
+Recovery needs at least one reachable worker with each required file. A single server has no independent backup. Existing files remain in place. Older adapter and checkpoint records can still be read when their original servers are available. Missing base model caches may require another Hugging Face download.
+
+## Server model library
+
+Use **Update all workers** to install the model library on existing workers. Open the box icon on a server card or choose **… → Models**. The list covers Hugging Face repositories in that worker's current Model weights cache. Each size counts regular files in the repository directory including shared blobs once, skipping symlinks. Incomplete downloads and older revisions can take up space. The totals exclude training outputs, chat, temporary files, unrelated directories and external model managers.
+
+Search the Hub or enter an owner/model ID. **Download** fetches a pinned revision on the configured model storage server or the selected worker when sharing is off. The downloading server needs Hub access, enough free space and its own credentials for gated models. Progress shows completed files and bytes. Close and reopen the panel to check progress. Only one job can run per worker.
+
+**Run & chat** uses the selected cached revision on this worker, with optional CPU fallback. Use Chat for distributed hosting and trained adapters. **Delete** asks before removing every cached revision of that repository on the selected idle worker. It leaves other workers and training outputs untouched. Stop external processes using the same cache yourself before deletion. Shared network folders can affect other machines. Models may need downloading again for later recovery.
+
+## Server details and storage
+
+Open the three-dot button on a node card. Overview, Hardware and Network show readings available to the agent. Storage lists mounted filesystems and their free space. The worker needs write access to the chosen subfolder. If a drive root is protected, select an existing writable folder beneath it.
+
+- Worker **Storage** controls Hugging Face model weights, dataset cache, temporary files and custom job output. Custom scripts can use RACK_MODELS, RACK_DATA, RACK_CACHE and RACK_OUTPUT. The output setting requires the script to write there.
+- Choices apply to new jobs. Each category uses one folder. Existing files stay in place and a new model cache may need to download weights again. Chat searches previous export folders for compatible adapters. Reconnect a missing drive before resuming work.
+- Use **Update all workers** while nodes are idle. On Alpine the container sees its worker directory and explicitly shared folders. Before installation, create a writable rackpilot subdirectory on each desired mounted volume directly beneath /mnt or /media. Use letters, digits, underscores, periods or hyphens for mount names. For example, /mnt/ssd/rackpilot appears as /mnt/ssd inside the container. For an SSH-linked managed Docker worker, open Storage → Scan host drives. Enter the original SSH password, choose a mounted data filesystem, then re-enter the password and confirm Share drive. This creates or reuses a worker-owned rackpilot folder, replaces the idle container using the existing image and mounts, and checks startup. Changes outside mounted folders in the container are discarded. Select the new drive for each purpose and save. For manual workers rerun installation to add a share. Mount and share drive mounts an existing ext3, ext4 or XFS data filesystem read-write and saves its UUID in /etc/fstab for future boots. Rackpilot does not partition or format disks. Mount the drives before Docker starts. Hardware readings inside containers may be limited.
+
+## Update paired workers
+
+In the live dashboard, click **Update all workers**. The dashboard sends its packaged Rackpilot worker over the existing authenticated SSH connection to up to three computers at a time. No inbound port on the dashboard or external download is required. The first upgrade uses the older worker's job runner and may take longer. Keep the dashboard process running until results appear.
+
+- **Current** means the worker already matches this dashboard. **Updated** means the worker reconnected with the expected version after restart.
+- **Busy** and **Offline** workers are skipped. Close terminal sessions, wait for jobs to finish or reconnect the machine, then click again.
+- **Restart required** means an older Docker worker staged the release but did not exit. For SSH-installed workers, click **Restart worker** and supply the original administrator login password once. Rackpilot checks the pinned SSH host and managed container before restarting it. The password is never stored. For direct workers, restart the managed container on the host and check updates again. New managed workers exit via a private process channel so the service manager can restart them.
+- **Failed** means the dashboard could not verify the update. Check the details, worker logs and write access to the launcher. The legacy job runner also needs Node on PATH and accessible storage folders.
+- The updater recognizes Rackpilot's Linux systemd and Alpine Docker launchers and manual node join-cluster.js or join-cluster.cjs on Windows and Linux. Custom launchers may require manual maintenance. The update replaces the worker program, including bundled Node modules and Python scripts. Pairing, storage configuration, models and the installed Node, Python, PyTorch and GPU driver environments are retained. Host service changes and new container mounts still require host setup.
+- For development, run node bundle.js followed by node linux-command.js after worker changes to rebuild the version, update payload and standalone installer together.
+
+## Shared model storage
+
+Update participating workers first. Open the chosen server’s **Models** tab, enable **Use this server for all model downloads** and save. The **Model weights** location in Storage determines its library drive. Saving this choice on a different server switches the source. Uncheck it on the current server to return to independent downloads.
+
+New dashboard downloads and missing Hugging Face base models for chat and fine-tuning use this server. Existing caches stay where they are. Each worker’s Models tab lists local and shared entries. Manage shared deletions on the storage server. The storage server must be reachable at job startup and redistribution. Model transfers use the existing SSH connections and stream through controller memory. Each compute worker needs disk space for the full revision.
+
+By default each borrowed copy is removed when its worker process exits, including after unload, cancellation or redistribution. Enable **Keep local copies after training or chat** on a compute server before starting a job to retain new copies in its model cache. Changing this setting does not delete previously retained models. A hard worker crash may leave temporary folders. Training data, checkpoints and adapters remain on participating workers.

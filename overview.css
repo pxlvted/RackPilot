@@ -1,0 +1,31 @@
+.ov-root {font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.ov-meta,.ov-tabs,.ov-actions {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ov-meta,.ov-empty,.ov-meter>div:last-child,.ov-box dt,.ov-box small {color:var(--muted);font-size:12px}
+.ov-meta span:first-child {margin-right:auto}
+.ov-tabs {margin:16px 0;gap:4px;background:#101415;border-radius:12px;padding:4px}
+.ov-tabs button {flex:1;border:0;background:none;color:var(--muted);padding:10px 6px}
+.ov-tabs button:hover {color:white}
+.ov-tabs button[aria-pressed=true] {color:var(--green);background:#27322a}
+#ovNotice {font-size:13px;color:#efcb88}
+.ov-meters,.ov-volumes,.ov-layout {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:16px}
+.ov-meters {grid-template-columns:repeat(3,minmax(0,1fr))}
+.ov-box,.ov-meter {padding:16px;background:#101415;border:1px solid var(--line);border-radius:14px;min-width:0}
+.ov-meter {display:grid;grid-template-columns:1fr auto;align-content:start;gap:9px;font-size:14px}
+.ov-meter>div {grid-column:1/-1}
+.ov-meter .bar {margin:0;background:#293033;height:6px;border-radius:6px;overflow:hidden}
+.ov-meter .bar div {height:100%;border-radius:inherit}
+.ov-box h3,#ov-overview h3 {font-size:15px;white-space:normal;margin:0 0 12px}
+.ov-box dl {margin:0;font-size:13px}
+.ov-box dl>div {display:flex;align-items:baseline;justify-content:space-between;gap:14px;padding:8px 0;border-top:1px solid var(--line)}
+.ov-box dt {flex-shrink:0;max-width:44%}
+.ov-box dd {margin:0;text-align:right}
+.ov-cores {display:grid;grid-template-columns:repeat(auto-fit,minmax(12px,1fr));gap:4px;margin-top:8px}
+.ov-cores span {border-radius:3px;height:34px;background:linear-gradient(to top,#82bafa var(--load),#293033 var(--load))}
+.ov-actions:not(:empty) {border-top:1px solid var(--line);padding-top:16px;margin-top:16px}
+#ovRemove {margin-left:auto;color:#ff9b93}
+@media(max-width:680px){
+ .ov-layout,.ov-volumes,.ov-meters {grid-template-columns:minmax(0,1fr);gap:8px}
+ .ov-box,.ov-meter {padding:12px}
+ .ov-tabs button {flex-basis:45%}
+ .ov-meta span:first-child {width:100%}
+}

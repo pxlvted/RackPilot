@@ -1,0 +1,18 @@
+{
+  "dependencies": {
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
+    "lucide": "^1.94.0",
+    "ssh2": "^2.0.0",
+    "systeminformation": "^6.1.1",
+    "ws": "^8.23.4"
+  },
+  "scripts": {
+    "start": "node supervisor.js",
+    "agent": "node agent.js",
+    "test": "node test.js"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.66.1"
+  }
+}

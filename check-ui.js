@@ -1,0 +1,36 @@
+const {chromium}=require('playwright-core')
+;(async()=>{
+ const browser=await chromium.launch({channel:'msedge',headless:true})
+ try{
+ const p=await browser.newPage()
+ p.setDefaultTimeout(5000)
+ p.on('pageerror',e=>console.error(e.message))
+ await p.route('**/api',route=>route.request().postDataJSON().op==='list'?route.fulfill({json:[]}):route.continue())
+ await p.goto('http://127.0.0.1:3080')
+ await p.getByText('Atlas',{exact:true}).waitFor()
+ if(await p.locator('#controllerStorage').count())throw Error('Unexpected cluster storage control')
+ console.log(await p.locator('article').count(),'cards')
+ await p.locator('#grid .pick input:enabled').first().check()
+ if(!await p.locator('#train').isEnabled())throw Error('One worker should enable training')
+ await p.locator('#grid .pick input:enabled').last().check()
+ await p.locator('#train').click()
+ await p.locator('#method').selectOption('hf')
+ await p.locator('#lookup').click()
+ await p.locator('#results').waitFor({timeout:15000})
+ await p.locator('#results').selectOption({index:1})
+ console.log('Hub search:',await p.locator('#repo').inputValue())
+ await p.locator('#submit').click()
+ await p.getByText(/Demo preview/).waitFor()
+ console.log('Shared training selection and preview passed')
+ await p.getByText('Run job',{exact:true}).first().click()
+ await p.getByText('Start job',{exact:true}).click()
+ await p.getByText('Model training',{exact:true}).waitFor()
+ await p.locator('#toggle').click()
+ await p.locator('#add').click()
+ await p.locator('#key').waitFor()
+ console.log('Demo job and pairing form passed')
+ }finally{await browser.close()}
+})()
+
+
+

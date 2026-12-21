@@ -1,0 +1,158 @@
+const {Client}=require('ssh2'),{keys,read,save,hash}=require('./common'),fs=require('fs'),http=require('http'),{WebSocketServer}=require('ws')
+const key=keys('controller'),nodes=read('nodes',[]),port=Number(process.env.PORT||3080),addr='127.0.0.1:'+port,origin='http://'+addr
+const tunnelKey=keys('ssh-tunnel')
+async function connect(n,password){
+ const outer=n.tunnel?await require('./ssh-tunnel').open(n,tunnelKey.private):null
+ return new Promise((resolve,reject)=>{
+ const c=new Client()
+ if(outer){
+  c.once('close',()=>outer.client.end())
+  outer.stream.on('error',()=>c.end())
+ }
+ c.on('error',e=>{outer?.client.end();reject(e)}).once('ready',()=>resolve(c)).on('close',()=>reject(Error('Disconnected')))
+ c.connect({sock:outer?.stream,host:n.host,port:n.port,hostVerifier:b=>hash(b)===n.pin,readyTimeout:7000,keepaliveInterval:10000,...password?{username:key.public,password}:{username:'pilot',privateKey:key.private}})
+ })
+}
+async function run(n,a,password){
+ const c=await connect(n,password)
+ try{return await new Promise((resolve,reject)=>{
+ const timer=setTimeout(()=>reject(Error('Request timed out')),['models:list','models:delete','models:download','inventory','storage','volumes','start'].includes(a.op)?30000:8000)
+ c.once('close',()=>{clearTimeout(timer);reject(Error('Offline'))})
+ c.exec(JSON.stringify(a),(err,s)=>{
+ if(err)return reject(err)
+ let out='';s.on('error',reject).on('data',b=>out+=b).on('end',()=>{clearTimeout(timer);try{resolve(JSON.parse(out))}catch{reject(Error('Invalid reply'))}})
+ })
+ })}finally{c.end()}
+}
+const linuxCommand=require('./linux-command').command
+let training,chat
+const updates=require('./updates')(nodes,run,connect,n=>active?.readyState===1&&active.workerPin===n.pin)
+async function register(n,password){
+ const r=await run(n,{op:'status'},password)
+ if(!r.name||r.error)throw Error('Worker identity check failed')
+ require('./pool').invalidate(n.pin)
+ n.name=r.name
+ const i=nodes.findIndex(x=>x.pin===n.pin)
+ if(i<0)nodes.push(n);else nodes[i]=n
+ save('nodes',nodes)
+ return n
+}
+const provision=require('./ssh-setup').setup(nodes,tunnelKey.public,key.public,register)
+let sharing=false
+async function hostDrive(n,a){
+ const attach=a.op==='drives:share'
+ if(!n.tunnel?.expected||!n.tunnel.username)throw Error('Requires a worker linked via SSH.')
+ if(attach&&(typeof a.token!=='string'||!/^[a-f0-9]{64}$/.test(a.token)))throw Error('Scan the host again.')
+ if(attach)sharing=true
+ try{
+  if(attach){
+   if(updates.status().active||(await provision({op:'setup:status'})).active||
+     (await training({op:'progress'})).active||(await chat({op:'chat:state'})).status!=='Unloaded'||
+     (await run(n,{op:'status'})).job?.running||active?.workerPin===n.pin&&active.readyState===1)
+    throw Error('Finish jobs, updates, installations and terminal sessions before sharing a drive.')
+  }
+  const script=fs.readFileSync(__dirname+'/share-drive.sh','utf8').replace(/\r/g,'')+'\n'+(attach?'apply '+a.token+(a.mount===true?' mount':' share'):'share')+'\n'
+  const result=await require('./restart-container').admin(n,a.password,script,'access the managed Docker worker')
+  if(attach){
+   require('./pool').invalidate(n.pin)
+   return run(n,{op:'inventory'})
+  }
+  return result.split('\n').filter(line=>/^VOLUME [a-f0-9]{64} /.test(line)).map(line=>{
+   const [,token,path,source,fs,mode,sectors]=line.split(' ')
+   return {token,path,source,fs,mode,size:Number(sectors)*512}
+  })
+ }finally{if(attach)sharing=false}
+}
+async function api(a){
+ if(sharing&&['drives:share','updates:start','updates:restart','setup:start','remove','train','chat:load','start','storage','models:delete','models:download'].includes(a.op))throw Error('A worker is connecting storage. Try again shortly.')
+ if(a.op?.startsWith('setup:'))return provision(a)
+ if(a.op==='updates:status')return updates.status()
+ if(a.op==='updates:restart')return updates.restart(a.pin,a.password)
+ if(a.op==='updates:start')return updates.start()
+ if(a.op==='update')throw Error('Use the worker update panel')
+ if(a.op==='install:linux')return {command:linuxCommand()}
+ if(a.op?.startsWith('install:'))throw Error('Reload Rackpilot to use the standalone installer.')
+ if(a.op?.startsWith('chat:'))return chat(a)
+ if(a.op?.startsWith('pool:'))throw Error('Storage is managed on each worker')
+ if(a.op==='model:source'||a.op==='train'&&a.borrow)throw Error('Internal model operation')
+ if(a.op==='vault')throw Error('Internal storage operation')
+ if(a.op==='hub'){
+  const url=new URL('https://huggingface.co/api/models')
+  url.search=new URLSearchParams({search:String(a.query).slice(0,100),pipeline_tag:'text-generation',limit:15,sort:'downloads',direction:-1})
+  const resp=await fetch(url,{signal:AbortSignal.timeout(12000),redirect:'error'})
+  if(!resp.ok)throw Error('Hub search unavailable. Enter a repository ID directly.')
+  return (await resp.json()).map(m=>m.id)
+ }
+ if(['progress','cancel','train'].includes(a.op))return training(a)
+ if(a.op==='list')return Promise.all(nodes.map(async n=>{try{return {...n,...await run(n,{op:'status'}),online:true}}catch{return {...n,online:false}}}))
+ if(a.op==='pair'){
+ const m=/^(\[[^\]]+\]|[\w.-]+):(\d{1,5})\/([\w-]{43})\/([\w-]{22})$/.exec(a.key.trim())
+ if(!m)throw Error('Paste the full key printed by the agent')
+ const host=m[1].startsWith('[')?m[1].slice(1,-1):m[1]
+ if(m[1]!==host&&!require('node:net').isIPv6(host))throw Error('Invalid IPv6 address')
+ const n={host,port:+m[2],pin:m[3]}
+ return register(n,m[4])
+ }
+ const n=nodes.find(x=>x.pin===a.pin);if(!n)throw Error('Unknown node')
+ const library=require('./model-store')
+ if(a.op==='models:settings')return library.settings(nodes,n.pin)
+ if(a.op==='models:configure')return library.configure(nodes,n,a)
+ if(a.op==='remove'&&library.settings(nodes,n.pin).pin===n.pin)throw Error('Disable or move model storage in Models before removing this server.')
+ if(a.op==='models:download'){
+  const target=library.server(nodes)||n
+  if(updates.locked(target.pin))throw Error('Worker update in progress')
+  return run(target,a)
+ }
+ if(a.op==='models:list'){
+  const store=library.server(nodes)
+  if(store&&store!==n){
+   const [local,remote]=await Promise.all([run(n,a),run(store,a).catch(()=>null)])
+   if(remote?.rows)return {...local,shared:remote.rows,task:remote.task,server:store.name}
+   return {...local,storageError:remote?.error||'Storage server offline'}
+  }
+ }
+ if(a.op==='drives:scan'||a.op==='drives:share')return hostDrive(n,a)
+ if(['models:delete','models:download','remove','start','stop'].includes(a.op)&&updates.locked(n.pin))throw Error('Worker update in progress')
+ if(a.op==='remove'){nodes.splice(nodes.indexOf(n),1);save('nodes',nodes);return {}}
+ if(a.op==='storage'){const result=await run(n,a);require('./pool').invalidate(n.pin);return result}
+ return run(n,a)
+}
+const files={'/models-ui.js':'models-ui.js','/models.css':'models.css','/update-ui.js':'update-ui.js','/update.css':'update.css','/storage-ui.js':'storage-ui.js','/overview-ui.js':'overview-ui.js','/storage.css':'storage.css','/overview.css':'overview.css','/chat-ui.js':'chat-ui.js','/shared-ui.js':'shared-ui.js','/':'index.html','/app.js':'app.js','/style.css':'style.css','/icons.js':'node_modules/lucide/dist/umd/lucide.min.js','/term.js':'node_modules/@xterm/xterm/lib/xterm.js','/term.css':'node_modules/@xterm/xterm/css/xterm.css'}
+const server=http.createServer(async(req,res)=>{
+ res.setHeader('X-Frame-Options','DENY');res.setHeader('Cache-Control','no-store')
+ if(req.headers.host!==addr){res.writeHead(403);return res.end()}
+ if(req.url==='/api'&&req.method==='POST'&&req.headers.origin===origin&&req.headers['content-type']==='application/json'){
+ try{let b='';for await(const chunk of req){b+=chunk;if(b.length>4194304)throw Error('Too large')}
+ res.end(JSON.stringify(await api(JSON.parse(b))))}catch(e){res.end(JSON.stringify({error:e.message}))}return
+ }
+ if(!Object.hasOwn(files,req.url)){res.writeHead(404);return res.end()}
+ res.setHeader('Content-Type',req.url.endsWith('js')?'application/javascript':req.url.endsWith('css')?'text/css':'text/html; charset=utf-8')
+ res.end(fs.readFileSync(files[req.url]))
+})
+let active
+const wss=new WebSocketServer({server,verifyClient:({origin:o,req})=>o===origin&&req.headers.host===addr})
+wss.on('connection',async(ws,req)=>{
+ const n=nodes.find(x=>'/ssh/'+x.pin===req.url);if(!n)return ws.close()
+ if(sharing||updates.locked(n.pin))return ws.close(1013,'Worker update in progress')
+ active?.close();active=ws;ws.workerPin=n.pin
+ try{const c=await connect(n);if(ws.readyState!==1)return c.end()
+ ws.on('close',()=>c.end());c.on('close',()=>ws.close())
+ c.shell({term:'xterm-256color',cols:100,rows:28},(err,s)=>{
+ if(err)return ws.close()
+ s.on('data',b=>ws.send(b)).on('close',()=>ws.close()).on('error',()=>ws.close())
+ ws.on('message',b=>s.write(b))
+ })}catch{ws.close()}
+})
+server.on('error',e=>{if(e.code==='EADDRINUSE')process.exit(98);throw e})
+wss.on('error',e=>{if(e.code==='EADDRINUSE')process.exit(98);throw e})
+server.listen(port,'127.0.0.1',()=>{
+ require('./pool').init(nodes,connect,run)
+ training=require('./training')(nodes,connect,run)
+ chat=require('./chat')(nodes,connect,run)
+ console.log(origin)
+})
+
+
+
+
+
