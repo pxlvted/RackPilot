@@ -10,7 +10,7 @@ async function connect(n,password){
   outer.stream.on('error',()=>c.end())
  }
  c.on('error',e=>{outer?.client.end();reject(e)}).once('ready',()=>resolve(c)).on('close',()=>reject(Error('Disconnected')))
- c.connect({sock:outer?.stream,host:n.host,port:n.port,hostVerifier:b=>hash(b)===n.pin,readyTimeout:7000,keepaliveInterval:10000,...password?{username:key.public,password}:{username:'pilot',privateKey:key.private}})
+ c.connect({sock:outer?.stream,host:n.host,port:n.port,hostVerifier:b=>hash(b)===n.pin,readyTimeout:30000,keepaliveInterval:10000,...password?{username:key.public,password}:{username:'pilot',privateKey:key.private}})
  })
 }
 async function run(n,a,password){

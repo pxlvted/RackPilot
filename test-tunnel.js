@@ -26,8 +26,13 @@ function start(name,env){
  return new Promise(resolve=>p.stdout.once('data',resolve))
 }
 const url='http://127.0.0.1:13871'
+let cookie=''
+const password=require('crypto').randomUUID()
 async function api(op,args={}){
- return (await fetch(url+'/api',{method:'POST',headers:{origin:url,'content-type':'application/json'},body:JSON.stringify({op,...args})})).json()
+ const response=await fetch(url+'/api',{method:'POST',headers:{cookie,origin:url,'content-type':'application/json'},body:JSON.stringify({op,...args})})
+ const session=response.headers.get('set-cookie')
+ if(session)cookie=session.split(';')[0]
+ return response.json()
 }
 async function test(){
  const home=path.join(root,'worker')
@@ -40,8 +45,9 @@ async function test(){
  save('nodes',[n])
  for(let i=0;i<2;i++){
   await start('dashboard',{PORT:'13871'})
+  assert.deepEqual(await api(i?'auth:login':'auth:setup',{name:'owner',password}),{})
   assert.equal((await api('list'))[0].online,true)
-  assert((await api('volumes',{pin})).drives.length)
+  assert((await api('inventory',{pin})).drives.length)
   const child=children.at(-1)
   await new Promise(resolve=>{child.once('exit',resolve);child.kill()})
  }

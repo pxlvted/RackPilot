@@ -34,7 +34,7 @@ window.addEventListener('DOMContentLoaded',()=>{
    modal('Accounts',`<label>Account<select id="member"><option value="">Create account</option></select></label>
     <p>Signed in as ${esc(account.name)} (administrator)</p>
     <label>Username<input id="memberName" required maxlength="40" autocomplete="off"></label>
-    <label><span id="passwordLabel"></span><input type="password" minlength="12" maxlength="256" id="memberPassword" autocomplete="new-password"></label>
+    <label><span id="passwordLabel"></span><input type="password" minlength="8" maxlength="256" id="memberPassword" autocomplete="new-password"></label>
     <p>All accounts can view cluster status, job names and hardware details. Permissions apply to every worker.</p>
     <div class="rights">${Object.entries(labels).map(([key,label])=>'<label><input type="checkbox" value="'+key+'">'+esc(label)+'</label>').join('')}</div>
     <label class="pick"><input type="checkbox" id="disableMember"> Disable account</label>
@@ -59,7 +59,7 @@ window.addEventListener('DOMContentLoaded',()=>{
     $('memberName').readOnly=!!u
     $('memberPassword').value=''
     $('memberPassword').required=!u
-    $('passwordLabel').textContent=u?'New password (leave blank to keep current)':'Password (at least 12 characters)'
+    $('passwordLabel').textContent=u?'New password (leave blank to keep current)':'Password (at least 8 characters)'
     $('disableMember').checked=!!u?.disabled
     $('submit').textContent=u?'Save changes':'Create account'
     $('error').textContent=''

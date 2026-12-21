@@ -34,7 +34,7 @@ mv "$tmp" authorized_keys
 function open(n,privateKey){
  return new Promise((resolve,reject)=>{
   const client=new Client()
-  const timer=setTimeout(()=>fail(Error('SSH tunnel timed out')),15000)
+  const timer=setTimeout(()=>fail(Error('SSH tunnel timed out')),45000)
   function fail(e){clearTimeout(timer);reject(e);client.end()}
   client.on('error',fail).once('close',()=>{clearTimeout(timer);reject(Error('SSH tunnel closed'))})
   client.once('ready',()=>client.exec('rackpilot-worker',(e,stream)=>{
@@ -44,7 +44,7 @@ function open(n,privateKey){
    stream.on('error',()=>client.end()).once('close',()=>client.end())
    resolve({client,stream})
   }))
-  client.connect({host:n.host,port:n.port,username:n.tunnel.username,privateKey,readyTimeout:12000,
+  client.connect({host:n.host,port:n.port,username:n.tunnel.username,privateKey,readyTimeout:30000,
    keepaliveInterval:10000,hostVerifier:b=>'SHA256:'+crypto.createHash('sha256').update(b).digest('base64').replace(/=+$/,'')===n.tunnel.expected})
  })
 }

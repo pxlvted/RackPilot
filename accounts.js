@@ -20,7 +20,7 @@ let users=read(file,[])
 const sessions=new Map(),ttl=12*3600000
 const random=()=>crypto.randomBytes(32).toString('hex')
 function derive(password,salt){
- if(typeof password!=='string'||password.length<12||password.length>256)throw Error('Use 12–256 characters for the password.')
+ if(typeof password!=='string'||password.length<8||password.length>256)throw Error('Use 8–256 characters for the password.')
  return crypto.scryptSync(password,salt,64,{N:32768,maxmem:64*1024*1024})
 }
 function revoke(id){

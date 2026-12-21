@@ -13,7 +13,7 @@ function login({host,port,username,password,expected}){
    reject(Error(seen&&seen!==expected?'SSH host key changed. Verify the server again.':
     e.level==='client-authentication'?'SSH login failed. Check username, password and password login settings.':'SSH connection failed. Check the IP address and SSH port.'))
   }).once('close',()=>reject(Error('SSH disconnected'))).once('ready',()=>resolve(c))
-  c.connect({host,port,username:username||'rackpilot',password,readyTimeout:15000,keepaliveInterval:15000,
+  c.connect({host,port,username:username||'rackpilot',password,readyTimeout:30000,keepaliveInterval:15000,
    hostVerifier:b=>{seen=fingerprint(b);return seen===expected}})
  })
 }
