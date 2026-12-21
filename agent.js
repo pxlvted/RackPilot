@@ -2,7 +2,7 @@ const {Server,utils}=require('ssh2'),{save,read,keys,hash}=require('./common'),o
 const host=keys('host'),port=Number(process.env.AGENT_PORT||7822),win=process.platform==='win32'
 let owner=read('owner'),code=crypto.randomBytes(16).toString('base64url'),expiry=Date.now()+900000
 if(process.argv.includes('--reset')){save('owner',null);owner=null}
-let job=null,log='',metrics={modelRelay:true,workerVersion:require('./worker-version.json'),elastic:true,chatPipeline:true,hfPipeline:true,sharedTraining:true,name:os.hostname(),platform:os.type(),cores:os.cpus().length,total:os.totalmem()}
+let attached,job=null,log='',metrics={resumable:true,modelRelay:true,workerVersion:require('./worker-version.json'),elastic:true,chatPipeline:true,hfPipeline:true,sharedTraining:true,name:os.hostname(),platform:os.type(),cores:os.cpus().length,total:os.totalmem()}
 async function sample(){
  try{
  const [load,mem,disks]=await Promise.all([si.currentLoad(),si.mem(),si.fsSize()])
@@ -24,10 +24,24 @@ async function jobEnv(){
   TORCH_HOME:path.join(p.cache,'torch'),TMPDIR:p.cache,TEMP:p.cache,TMP:p.cache}
 }
 let readers=0
-function source(stream,env){
+const sources=new Map()
+function source(stream,env,a){
+ if(a.resume){
+  const session=sources.get(a.session)
+  if(!session||session.id!==a.id)return stream.end('{"error":"Worker disconnected"}\n')
+  return session.attach(stream)
+ }
  if(job?.running&&(job.library||job.updating))throw Error('Storage server is busy')
  const p=cp.spawn(process.env.RACK_PYTHON||(win?'python':'python3'),['-u',require('path').join(__dirname,'model_library.py'),'serve'],{windowsHide:true,env,stdio:['pipe','pipe','ignore']})
  readers++
+ if(a.session){
+  const session={id:a.id,...require('./resumable-worker')(p)}
+  sources.set(a.session,session)
+  p.stdin.on('error',()=>{})
+  p.on('error',()=>session.finish('Cannot start model server Python'))
+  p.once('close',()=>{readers--;sources.delete(a.session);session.finish()})
+  return session.attach(stream)
+ }
  stream.pipe(p.stdin);p.stdout.pipe(stream,{end:false})
  p.stdin.on('error',()=>{})
  p.on('error',()=>stream.end(JSON.stringify({error:'Cannot start model server Python'})+'\n'))
@@ -35,6 +49,10 @@ function source(stream,env){
  p.once('close',()=>{readers--;stream.end()})
 }
 function worker(stream,a,env){
+ if(a.resume){
+  if(!attached||attached.key!==a.session||job?.shared!==a.id)return stream.end('{"error":"Worker disconnected"}\n')
+  return attached.attach(stream)
+ }
  if(job?.running)return stream.end(JSON.stringify({error:'Node is busy'})+'\n')
  if(a.borrow&&a.hf){
   const fs=require('fs');fs.mkdirSync(env.HF_HUB_CACHE,{recursive:true})
@@ -46,11 +64,17 @@ function worker(stream,a,env){
  p.stderr.on('data',b=>log=(log+b).slice(-16000))
  p.on('error',e=>log+=e.message)
  p.stdin.on('error',()=>{})
- stream.pipe(p.stdin);p.stdout.pipe(stream,{end:false})
- stream.on('close',()=>{if(p.exitCode===null)p.kill()})
+ if(a.session){
+  attached={key:a.session,...require('./resumable-worker')(p)}
+  attached.attach(stream)
+ }else{
+  stream.pipe(p.stdin);p.stdout.pipe(stream,{end:false})
+  stream.on('close',()=>{if(p.exitCode===null)p.kill()})
+ }
  p.on('close',async exit=>{
   if(env.RACK_BORROW)try{await require('fs/promises').rm(env.RACK_BORROW,{recursive:true,force:true,maxRetries:3})}catch{log+='Temporary model cleanup failed'}
   job.running=false;job.exit=exit
+  if(attached){attached.finish(exit?log.slice(-800):'');attached=null;return}
   if(exit&&!stream.destroyed)stream.stderr.write(log.slice(-800))
   stream.end()
  })
@@ -90,7 +114,7 @@ new Server({hostKeys:[host.private]},client=>{
  try{
   const a=JSON.parse(info.command)
   if(readers&&['models:delete','models:download','storage','update'].includes(a.op))throw Error('Model transfer in progress')
-  if(a.op==='model:source')return source(stream,await jobEnv())
+  if(a.op==='model:source')return source(stream,a.resume?undefined:await jobEnv(),a)
   if(['models:list','models:delete','models:download'].includes(a.op)){
    const env=await jobEnv()
    let task
@@ -113,7 +137,7 @@ new Server({hostKeys:[host.private]},client=>{
    log=''
    return require('./receive-update')(stream,a,task,b=>log=(log+b).slice(-16000))
   }
-  const env=['train','start'].includes(a.op)?await jobEnv():undefined
+  const env=['train','start'].includes(a.op)&&!a.resume?await jobEnv():undefined
   if(stream.destroyed||stream.writableEnded)return
   if(a.op==='train')return worker(stream,a,env)
   const result=a.op==='inventory'?{...await require('./inventory').inventory(),storage:await storage.settings()}:

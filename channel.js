@@ -1,4 +1,5 @@
- module.exports=async function open(node,run,connect,sessions,onFailure,mode){
+ module.exports=async function open(node,run,connect,sessions,onFailure,mode,resumable){
+  if(resumable)return require('./resumable-channel')(node,run,connect,sessions,onFailure,mode)
   const c=await connect(node)
   if(!run.active){c.end();throw Error('Stopped')}
   sessions.add(c)

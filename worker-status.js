@@ -28,6 +28,8 @@ module.exports=function workerStatus(probe,now=Date.now,wait=2000){
   const latest=states.get(node)
   if(latest.snapshot&&now()-latest.seen<120000)
    return {...latest.snapshot,online:true,delayed:!fresh&&latest===state,lastSeen:latest.seen}
+  // Keep Workloads visible without reporting an unconfirmed running state.
+  if(latest.snapshot?.job)return {online:false,lastSeen:latest.seen,job:{name:latest.snapshot.job.name}}
   return {online:false,checking:fresh===undefined&&!latest.snapshot}
  }
  return {list,remember}

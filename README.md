@@ -87,6 +87,12 @@ Exit demo to see real nodes. Select Run job and choose a preset. PyTorch GPU che
 
 The Terminal tab opens a single interactive host SSH session. The worker may be offline if the SSH service is reachable. NVIDIA telemetry needs nvidia-smi. Cards show the first GPU and details list all detected GPUs. CPU-only nodes can still run jobs. Run job remains independent. Use Train together for the shared model below.
 
+### When the worker connection drops
+
+Run job commands and Models downloads keep running under the worker service while the dashboard is unreachable. Downloads still need access to their source. Leave the worker service running. The dashboard automatically refreshes status and the latest log output when the link returns. Delayed indicates a previous report. After two minutes without a report, Workloads retains the last job name and marks the worker offline.
+
+Update participating workers and the optional model server to enable SSH session recovery. During shared training, chat and model transfers, a disconnected worker can finish its current request and hold the reply. The controller retries for up to 90 seconds after detecting a dropped connection. The worker releases a detached process after two minutes. Further coordinated operations need connectivity. Longer interruptions use the existing redistribution and checkpoint recovery path. If all checkpoint writes fail because of a network interruption, the controller retries for up to 90 seconds before reporting a save failure. Only confirmed progress is published.
+
 ## Development
 
 Run node bundle.js after agent or common changes. It packages the agent and dependency sources including license files. npm test uses an isolated SSH installer fixture, then tests a host SSH server and worker tunnel with the controller and agent on ports 13871 and 18871. With a fresh empty dashboard running on 3080, node check-ui.js exercises demo controls in Edge.

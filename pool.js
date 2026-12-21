@@ -90,13 +90,23 @@ async function put(job,name,data,meta={}){
  const obj={local:true,id,name,size:data.length,hash:hash(data),date:Date.now(),meta}
  const k=id+'/'+name,old=catalog[k]
  const category=name==='corpus.txt'?'data':'output'
- const writes=await Promise.allSettled(job.pins.map(async pin=>{
+ const deadline=Date.now()+90000
+ const transient=/connection closed|disconnected|offline|timed out|ECONN|EHOST|ENET|socket|not connected|channel open failure|server unavailable|interrupted upload|tunnel closed/i
+ // Retry the same content-addressed write only if no worker acknowledged it.
+ const attempt=()=>Promise.allSettled(job.pins.map(async pin=>{
   try{
    const target=await localFolder(pin,category)
    await transfer(target,'put',obj,data)
    return target
   }catch(e){invalidate(pin);throw e}
  }))
+ let writes=await attempt()
+ while(job.active&&Date.now()<deadline&&writes.every(w=>w.status==='rejected')&&
+       writes.some(w=>transient.test(w.reason?.message))){
+  await new Promise(resolve=>setTimeout(resolve,3000))
+  if(!job.active)break
+  writes=await attempt()
+ }
  obj.locations=writes.filter(w=>w.status==='fulfilled').map(w=>w.value)
  if(!obj.locations.length)throw failure('Cannot save '+name+' on the selected workers. '+(writes[0]?.reason.message||'No worker available'))
  job.storageWarning=obj.locations.length<job.pins.length?'Some workers could not save '+name+'. '+writes.find(w=>w.status==='rejected').reason.message:''

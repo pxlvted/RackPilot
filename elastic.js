@@ -6,6 +6,7 @@ const capacity=/room for|free VRAM|free GPU|out of memory|no two workers|fewer d
 
 // Only original participants and machines paired after launch are candidates.
 module.exports=function elastic(run,nodes,selected,connect,probe,execute,limit=Infinity){
+ const resumable=new WeakSet()
  const original=new Set(selected.map(n=>n.pin))
  const excluded=new Set(run.excludedPins||nodes.filter(n=>!original.has(n.pin)).map(n=>n.pin))
  run.excludedPins=[...excluded]
@@ -37,6 +38,7 @@ module.exports=function elastic(run,nodes,selected,connect,probe,execute,limit=I
   const result=await Promise.all(list.map(async n=>{
    try{
     const status=await probe(n,{op:'status'})
+    if(status.resumable)resumable.add(n);else resumable.delete(n)
     if(!status.elastic||status.job?.running)return null
     return n
    }catch{return null}
@@ -72,6 +74,7 @@ module.exports=function elastic(run,nodes,selected,connect,probe,execute,limit=I
     interrupted=false;changed=false
     if(initial){
      const reports=await Promise.all(selected.map(n=>probe(n,{op:'status'}).catch(()=>null)))
+     reports.forEach((r,i)=>{if(r?.resumable)resumable.add(selected[i])})
      if(reports.some(r=>r&&!r.elastic))throw Error('Update join-cluster.js on each selected computer to enable recovery.')
      if(reports.some(r=>r?.job?.running))throw Error('A selected computer is busy')
      active=selected.filter((_,i)=>reports[i])
@@ -91,7 +94,7 @@ module.exports=function elastic(run,nodes,selected,connect,probe,execute,limit=I
      const workers=await Promise.all(active.map(n=>open(n,run,connect,connections,e=>{
       if(generation!==epoch||!run.active||!network.test(e.message))return
       interrupted=true;signal()
-     },store?'borrow':undefined)))
+     },store?'borrow':undefined,resumable.has(n))))
      if(store)await require('./model-store').distribute(run,store,active,workers,connect,connections,probe,ctl.boundary)
      await execute(workers,ctl)
      return

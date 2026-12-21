@@ -3,7 +3,7 @@ const test=require('node:test')
 const workerStatus=require('./worker-status')
 test('slow polls share a probe, preserve jobs, expire and recover',async()=>{
  let now=0,calls=0,finish
- const node={},report={name:'fixture',job:{running:true}}
+ const node={},report={name:'fixture',job:{name:"fixture job",running:true}}
  const status=workerStatus(()=>{calls++;return new Promise(resolve=>{finish=resolve})},()=>now,5)
  assert.equal((await status.list(node)).checking,true)
  finish(report)
@@ -13,7 +13,9 @@ test('slow polls share a probe, preserve jobs, expire and recover',async()=>{
  assert.equal(calls,2)
  for(const r of results)assert(r.online&&r.delayed&&r.job.running)
  now=120000
- assert.equal((await status.list(node)).online,false)
+ const offline=await status.list(node)
+ assert.equal(offline.online,false)
+ assert.deepEqual(offline.job,{name:"fixture job"})
  finish({...report,job:null})
  const recovered=await status.list(node)
  assert(recovered.online&&!recovered.delayed&&!recovered.job)

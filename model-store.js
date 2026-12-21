@@ -29,7 +29,7 @@ async function distribute(run,store,active,workers,connect,sessions,probe,bounda
  const sourceSessions=new Set()
  const linked={add(c){sessions.add(c);sourceSessions.add(c)}}
  try{
-  const request=await open(store,run,connect,linked,null,'source')
+  const request=await open(store,run,connect,linked,null,'source',reports[0].resumable)
   run.status='Preparing model on '+store.name
   const {files,revision}=await request({op:'resolve',repo:run.repo,revision:run.revision})
   boundary()

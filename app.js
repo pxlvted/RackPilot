@@ -50,7 +50,7 @@ function card(n,i){
  return `<article data-id="${esc(n.pin)}"><div class="row">${picker(n,i)}${badge}</div>
  <div class="machine">${tower(color)}<div><h3>${esc(n.name)}</h3><div class="line">${esc(n.online?(g?(n.gpus.length>1?n.gpus.length+' × ':'')+g.name:'CPU only')+' · '+Math.round(n.total/gb)+' GB RAM':n.checking?'Waiting for first report':'Connection unavailable')}</div><div class="ip">${esc(n.host)}</div></div></div>
  ${metric('GPU',color)}${metric('CPU','#82bafa')}${metric('RAM','#b9a2ff')}
- <div class="job">${icon(run?'activity':'minus')}${esc(run?n.job.name:n.online?n.job?'Last exit · '+n.job.exit:n.delayed?'Waiting for status':'Ready for work':n.checking?'Connecting':'Offline')}</div>
+ <div class="job">${icon(run?'activity':'minus')}${esc(run?n.job.name:n.online?n.job?'Last exit · '+n.job.exit:n.delayed?'Waiting for status':'Ready for work':n.checking?'Connecting':n.job?'Last seen: '+n.job.name:'Offline')}</div>
  <div class="row"><button data-action="${run?'logs':'start'}" ${!n.online?'disabled':''}>${icon(run?'scroll-text':'play')}${run?'View logs':'Run job'}</button><button title="Models" aria-label="Models" data-action="models">${icon('box')}</button><button title="SSH terminal" data-action="ssh" ${!n.tunnel&&!demo?'disabled':''}>${icon('square-terminal')}</button><button title="Server overview and storage" data-action="more">${icon('ellipsis')}</button></div></article>`
 }
 function render(record=false){ team();showChat()
@@ -216,8 +216,13 @@ $('grid').onclick=e=>{
  }
  if(op==='logs')return openLogs()
  function openLogs(){
- modal(n.job.name,'<pre id="log"></pre>',can('jobs')&&n.job.running&&!n.job.shared?'Stop job':null,async()=>{if(demo){n.job.running=false;n.job.exit='Stopped'}else await api('stop',{pin})})
- const el=$('log'),update=async()=>{try{el.textContent=demo?'Simulated job · '+n.job.name:(await api('logs',{pin})).log||'Waiting for output…'}catch(e){el.textContent=e.message}}
+ modal(n.job.name,'<div id="logConnection" role="status"></div><pre id="log"></pre>',can('jobs')&&n.job.running&&!n.job.shared?'Stop job':null,async()=>{if(demo){n.job.running=false;n.job.exit='Stopped'}else await api('stop',{pin})})
+ let reading=false
+ const connection=$('logConnection'),el=$('log'),update=async()=>{
+ if(reading)return
+ reading=true
+ try{el.textContent=demo?'Simulated job · '+n.job.name:(await api('logs',{pin})).log||'Waiting for output…';connection.textContent=''}
+ catch{connection.textContent='Logs unavailable. Retrying automatically...'}finally{reading=false}}
  update();poll=setInterval(update,2500);return
  }
  showOverview(n,openLogs)
