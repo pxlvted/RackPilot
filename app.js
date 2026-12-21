@@ -191,13 +191,7 @@ $('grid').onclick=e=>{
  if(!n)return
  const pin=n.pin
  if(op==='models')return showOverview(n,openLogs,'models')
- if(op==='ssh'){
- if(demo)return modal('SSH terminal','<p>SSH requires a connected computer. Exit demo and add a node to open a real shell.</p>')
- dialog.classList.add('wide');modal('SSH · '+n.name,'<div id="shell"></div>')
- term=new Terminal({cols:100,rows:28,fontSize:14,cursorBlink:true,convertEol:true});term.open($('shell'));term.focus()
- const w=socket=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ssh/'+pin),t=term;w.binaryType='arraybuffer'
- w.onmessage=e=>t.write(new Uint8Array(e.data));t.onData(d=>{if(w.readyState===1)w.send(d)});w.onclose=()=>{if(dialog.open&&t===term)t.writeln('\r\nDisconnected')};return
- }
+ if(op==='ssh')return openShell(n)
  if(op==='start'){modal('Run job · '+n.name,`<p>${demo?'Demo only. Commands are simulated.':'Runs as the agent user in its working directory. Use absolute paths for your training script and environment.'}</p><label>Preset <select id="preset"><option>Python training</option><option>PyTorch GPU check</option><option>Ollama server</option><option>Custom command</option></select></label><p></p><label>Job name<input id="name" required value="Model training"></label><label>Command<textarea required id="cmd">python -u train.py --epochs 10</textarea></label>`,'Start job',async()=>{
  const name=$('name').value,command=$('cmd').value
  if(demo)n.job={name,running:true};else await api('start',{pin,name,command})
@@ -344,3 +338,13 @@ function sshSetup(){
   if(state.host)display(state)
  }).catch(e=>{if(visible()){note.textContent=e.message;lock(false)}})
 }
+
+function openShell(n,command){
+ const pin=n.pin
+ if(demo)return modal('SSH terminal','<p>SSH requires a connected computer. Exit demo and add a node to open a real shell.</p>')
+ dialog.classList.add('wide');modal('SSH · '+n.name,'<div id="shell"></div>')
+ term=new Terminal({cols:100,rows:28,fontSize:14,cursorBlink:true,convertEol:true});term.open($('shell'));term.focus()
+ const w=socket=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ssh/'+pin),t=term;w.binaryType='arraybuffer'
+ if(command)w.onopen=()=>{if(!demo&&dialog.open&&socket===w)w.send(command+'\r')}
+ w.onmessage=e=>t.write(new Uint8Array(e.data));t.onData(d=>{if(w.readyState===1)w.send(d)});w.onclose=()=>{if(dialog.open&&t===term)t.writeln('\r\nDisconnected')};return
+ }

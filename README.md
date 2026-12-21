@@ -24,6 +24,16 @@ Sessions expire after 12 hours or a controller restart. Use **Sign out** before 
 
 API clients must POST JSON with the exact dashboard Origin, sign in with `auth:login` using `name` and `password`, and retain the session cookie. Existing anonymous dashboard test clients need authentication. Run `node test-accounts.js` for an isolated Edge test.
 
+## Dashboard assistant
+
+Open the account menu and choose **User settings**. Enter an OpenAI-compatible base URL such as https://api.openai.com/v1, a model ID and an optional API key. The controller calls Chat Completions and expects a model that can follow JSON instructions. Administrators can also use private endpoints such as http://127.0.0.1:1234/v1 on the controller. Other accounts require public HTTPS with IPv4. The key lives in a per-account file in the controller profile in plaintext. Protect backups and use localhost or HTTPS to access the dashboard. Changing the URL clears the saved key unless you enter a replacement.
+
+In live mode open **Assistant** in the lower right. The existing **Chat** tab still talks to models hosted on your workers. Try ?Find public astronomy text with a clear license and propose a 20-step Qwen2 LoRA run on idle GPUs.? The assistant can search Hugging Face and stage text from the first 100 rows of a public dataset split, up to 200,000 characters. Check the dataset license, content, model and selected workers before approving. This is a sample for small experiments. Dataset viewer access and text columns are required.
+
+The dashboard checks the signed-in account's permissions for each operation. Cluster status, model listings, progress, update status and searches can run automatically. Review other actions before approving, especially commands and account changes. Treat model output and dataset content as untrusted. Type passwords and invitations only in the separate approval field. SSH output stays in the terminal. Your provider receives messages and requested dashboard results, potentially including logs and shared chat. Searches go to Hugging Face. **New chat** clears tab memory and stops further requests in the conversation. It cannot undo submitted jobs or clear provider records.
+
+Run `node test-assistant.js` for an isolated Edge test with a local mock provider and simulated training.
+
 ## Add a Linux computer
 
 ### SSH setup

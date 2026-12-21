@@ -88,6 +88,13 @@ function dispatch(req,res,a,api){
  }
  if(op==='auth:logout'){revoke(s.id);setCookie(res,'');return {}}
  if(op==='auth:me')return {...profile(s.user),labels,dependencies}
+ if(['assistant:settings','assistant:save','assistant:ask'].includes(op)||can(s,'train')&&['datasets:search','datasets:splits','datasets:rows'].includes(op)){
+  const operations=['list','inventory',...Object.keys(groups).filter(k=>can(s,k)).flatMap(k=>groups[k].slice(1))]
+  if(can(s,'train'))operations.push('datasets:search','datasets:splits','datasets:rows')
+  if(can(s,'terminal'))operations.push('terminal')
+  if(s.user.admin)operations.push('accounts:list','accounts:create','accounts:edit')
+  return require('./assistant')(s.user,a,[...new Set(operations)])
+ }
  if(s.user.admin){
   if(op==='accounts:list')return users.map(profile)
   if(op==='accounts:create'||op==='accounts:edit')return profile(edit(a))

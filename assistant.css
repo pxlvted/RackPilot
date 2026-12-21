@@ -1,0 +1,18 @@
+#aiLaunch,#aiPanel{position:fixed;right:18px;bottom:18px;z-index:20;box-shadow:0 12px 42px #0008}
+#aiLaunch{border-radius:24px}
+#aiPanel{width:min(435px,calc(100vw - 24px));height:min(690px,calc(100dvh - 36px));background:var(--card);border:1px solid #43504c;border-radius:18px;overflow:hidden}
+#aiPanel:not([hidden]){display:flex;flex-direction:column}
+#aiPanel>.row,#aiForm{padding:12px;border-bottom:1px solid var(--line)}
+#aiPanel button{padding:8px 11px}
+#aiFeed{flex:1;overflow:auto;background:#101515;padding:15px;line-height:1.55}
+#aiFeed>div{margin-bottom:14px;white-space:pre-wrap;overflow-wrap:anywhere}
+#aiFeed .mine{background:#283c31;margin-left:28px;padding:10px 14px;border-radius:14px 14px 3px 14px}
+#aiFeed .note,#aiStatus{font-size:12px;color:var(--muted)}
+#aiFeed pre{max-height:210px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}
+#aiReview{padding:12px;border:1px solid var(--green);border-radius:12px}
+#aiReview input{width:100%;padding:9px;margin-bottom:10px}
+#aiForm textarea{height:78px;resize:none;font:inherit}
+#aiStatus{overflow-wrap:anywhere}
+#aiClear{width:auto;display:inline}
+@media(max-width:600px){#aiPanel,#aiLaunch{right:12px;bottom:12px}}
+#aiLaunch[hidden]{display:none}

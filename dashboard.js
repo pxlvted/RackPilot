@@ -118,7 +118,7 @@ async function api(a){
  return run(n,a)
 }
 const accounts=require('./accounts')
-const files={'/access.js':'access.js','/models-ui.js':'models-ui.js','/models.css':'models.css','/update-ui.js':'update-ui.js','/update.css':'update.css','/storage-ui.js':'storage-ui.js','/overview-ui.js':'overview-ui.js','/storage.css':'storage.css','/overview.css':'overview.css','/chat-ui.js':'chat-ui.js','/shared-ui.js':'shared-ui.js','/':'index.html','/app.js':'app.js','/style.css':'style.css','/icons.js':'node_modules/lucide/dist/umd/lucide.min.js','/term.js':'node_modules/@xterm/xterm/lib/xterm.js','/term.css':'node_modules/@xterm/xterm/css/xterm.css'}
+const files={'/assistant-ui.js':'assistant-ui.js','/assistant.css':'assistant.css','/access.js':'access.js','/models-ui.js':'models-ui.js','/models.css':'models.css','/update-ui.js':'update-ui.js','/update.css':'update.css','/storage-ui.js':'storage-ui.js','/overview-ui.js':'overview-ui.js','/storage.css':'storage.css','/overview.css':'overview.css','/chat-ui.js':'chat-ui.js','/shared-ui.js':'shared-ui.js','/':'index.html','/app.js':'app.js','/style.css':'style.css','/icons.js':'node_modules/lucide/dist/umd/lucide.min.js','/term.js':'node_modules/@xterm/xterm/lib/xterm.js','/term.css':'node_modules/@xterm/xterm/css/xterm.css'}
 const server=http.createServer(async(req,res)=>{
  res.setHeader('X-Frame-Options','DENY');res.setHeader('Cache-Control','no-store')
  if(req.headers.host!==addr){res.writeHead(403);return res.end()}
