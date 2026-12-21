@@ -1,6 +1,8 @@
 # Rackpilot
 
-Use Node.js 24 or newer on the controller for built-in SQLite. On this Windows computer double-click Start-Dashboard.cmd, or run npm start in this directory and open http://127.0.0.1:3080. If installing from source first run npm ci --ignore-scripts. Keep the controller console open. The dashboard listens only on loopback. Keep the controller computer and its OS account trusted.
+Use Node.js 24 or newer on the controller for built-in SQLite. On this Windows computer double-click Start-Dashboard.cmd, or run npm start in this directory and open http://127.0.0.1:3080. If installing from source first run npm ci --ignore-scripts. Keep the controller console open. The controller listens on loopback. On this PC, the default profile on port 3080 also starts an HTTPS gateway for Wi-Fi (10.234.160.0/19) and Tailscale (100.64.0.0/10). Each listener accepts only clients in its corresponding range. Set RACK_NETWORK=0 before launch for local access only.
+
+Complete initial setup locally. Use the HTTPS IP addresses printed at startup on trusted devices. Verify the self-signed certificate SHA-256 fingerprint against the controller console before signing in. The gateway uses Git for Windows OpenSSL and stores its private key and certificate in dashboard-tls.json in the controller profile. Keep that file private. Restart after interface changes or for annual certificate renewal. Address changes can generate a new fingerprint. Network selection is in dashboard-network.js. Never forward port 3080 to the internet. Keep the controller computer and its OS account trusted.
 
 ## Dashboard accounts
 
