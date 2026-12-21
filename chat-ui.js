@@ -1,18 +1,22 @@
 let chatState={messages:[]},chatVersion=0,chatTimer,chatSelection=new Set()
 function showChat(){
  const visible=page==='Chat'
- $('chatPane').hidden=!visible
- for(const el of [$('stats'),$('grid'),document.querySelector('main>.toolbar')])el.hidden=visible
- $('toggle').hidden=visible
+ $('chatPane').hidden=!visible||demo
+ $('toggle').hidden=visible&&!demo
  if(visible){
   $('training').hidden=true
-  populateNodes()
+  if(!demo)populateNodes()
  }else $('training').hidden=false
 }
 function populateNodes(){
  const eligible=real.filter(n=>state(n)==='Idle'&&n.chatPipeline)
  const html=eligible.map(n=>'<label class="pick"><input type="checkbox" value="'+esc(n.pin)+'" '+(chatSelection.has(n.pin)?'checked':'')+'>'+esc(n.name)+' · '+esc(n.gpus?.[0]?.name||'CPU')+' '+memoryLabel(n)+'</label>').join('')
- $('chatNodes').innerHTML=html||'<p>No compatible idle computers. Pair an updated agent in Cluster.</p>'
+ const markup=html||'<p>No compatible idle computers. Pair an updated agent in Cluster.</p>'
+ const focus=$('chatNodes').contains(document.activeElement)?document.activeElement.value:null
+ if($('chatNodes').dataset.markup!==markup){
+  $('chatNodes').innerHTML=markup; $('chatNodes').dataset.markup=markup
+  if(focus)[...$('chatNodes').querySelectorAll('input')].find(box=>box.value===focus)?.focus({preventScroll:true})
+ }
  const count=eligible.filter(n=>chatSelection.has(n.pin)).length
  $('host').textContent=count>1?'Load across computers':'Load model'
  $('host').disabled=count===0
@@ -57,13 +61,17 @@ async function chatAction(op,data={}){
   chatTimer=setTimeout(()=>chatAction('state'),chatState.status==='Generating'?220:2000)
 }
 async function visitChat(){
- chatSelection=new Set(selected)
+ if(demo)return
+ if(selected.size)chatSelection=new Set(selected)
  populateNodes()
  await chatAction('state')
  if(!can('host'))return
  try{
   const adapters=await api('chat:adapters')
+  const previous=$('chatAdapter').value
   $('chatAdapter').replaceChildren(new Option('Hugging Face base model',''),...adapters.map(a=>new Option(a.repo+' · '+new Date(a.date).toLocaleString(),a.id)))
+  $('chatAdapter').value=previous
+  if(!$('chatAdapter').value)$('chatAdapter').selectedIndex=0
   $('chatAdapter').onchange()
  }catch(e){$('chatError').textContent=e.message}
 }
@@ -88,5 +96,5 @@ $('unload').onclick=()=>chatAction('unload')
 $('clearChat').onclick=()=>chatAction('clear')
 $('stopReply').onclick=()=>chatAction('stop')
 const chatTab=document.querySelector('[data-page="Chat"]')
-chatTab.addEventListener('click',visitChat)
+
 $('openChat').onclick=()=>chatTab.click()

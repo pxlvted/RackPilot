@@ -16,14 +16,15 @@ function available(n){return state(n)==='Idle'&&(demo||n.sharedTraining)}
 function picker(n,i){
  const text='<small>NODE / '+String(i+1).padStart(2,'0')+'</small>'
  if(page!=='Cluster'||!can('train'))return text
- return '<label class="pick" title="'+(available(n)?'Include in shared training':state(n)==='Idle'?'Upgrade the agent':'Only idle computers can join')+'"><input type="checkbox" aria-label="Select '+esc(n.name)+'" '+(selected.has(n.pin)?'checked ':'')+(available(n)?'':'disabled')+'>'+text+'</label>'
+ return '<label class="pick" title="'+(available(n)?'Include in shared training':state(n)==='Idle'?'Upgrade the agent':'Only idle computers can join')+'"><input type="checkbox" aria-label="Select '+esc(n.name)+'" ' +(available(n)?'':'disabled')+'>'+text+'</label>'
 }
 function team(){
  const all=demo?samples:real
  for(const pin of selected)if(!all.some(n=>n.pin===pin&&available(n)))selected.delete(pin)
  const idle=all.filter(available)
- $('team').hidden=page!=='Cluster'
- $('hint').textContent=selected.size+' selected · '+(all.some(n=>state(n)==='Idle'&&!available(n))?'Update older agents to enable selection':'Choose one or more idle computers')
+ $('team').querySelector('b').textContent=can('train')?(can('chat')?'Train or host a model':'Train a model'):'Model chat'
+ $('team').hidden=page!=='Cluster'||!all.length
+ $('hint').textContent=selected.size+' selected · '+(all.some(n=>state(n)==='Idle'&&!available(n))?'Update older agents to enable selection':idle.length?'Select idle nodes for training':'No eligible idle nodes')
  $('selectIdle').textContent=selected.size?'Clear selection':'Select idle'
  $('selectIdle').disabled=!idle.length
  $('train').textContent=selected.size>1?'Train together':'Train model'

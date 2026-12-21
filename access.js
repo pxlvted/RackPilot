@@ -7,7 +7,7 @@ accountEvents.onmessage=()=>location.replace('/')
   nodes:'#add,[data-action=pair],#ovRemove',
   terminal:'[data-page=Terminal],[data-action=ssh]',
   storage:'[data-panel=storage]',
-  models:'[data-action=models],[data-panel=models]',
+  models:'[data-page=Models],[data-action=models],[data-panel=models]',
   manage:'.model-tools,.model-storage label,.model-storage button',
   train:'#selectIdle,#train,#hint,#training',
   host:'#chatSetup,#unload,.model-cpu',

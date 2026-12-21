@@ -22,17 +22,34 @@ function tower(color){
  ${[0,1,2,3].map(i=>`<g transform="translate(0 ${i*15})"><path fill="#13191b" d="M10 23l34 11v12L10 35z"/><path stroke="${color}" stroke-width="2" d="M14 28l17 5.5"/><circle fill="${color}" cx="39" cy="37" r="1.6"/><path stroke="#465054" d="M50 43l28-13"/></g>`).join('')}
  <path stroke="${color}" stroke-width="2" d="M75 25v51" opacity=".7"/></svg>`
 }
-function metric(label,val,color){
- const v=Number.isFinite(val)?Math.round(val):null
- return `<div class="metric"><span>${label}</span><div class="bar"><div style="width:${v||0}%;background:${color}"></div></div><b>${v===null?'—':v+'%'}</b></div>`
+function metric(label,color){
+ return `<div class="metric"><span>${label}</span><div class="bar"><div style="background:${color}"></div></div><b></b></div>`
+}
+function readings(el,n){
+ const values=[n.gpus?.[0]?.busy,n.cpu,n.used/n.total*100]
+ el.querySelectorAll('.metric').forEach((row,i)=>{
+  const value=n.online&&Number.isFinite(values[i])?Math.round(values[i]):null
+  row.querySelector('b').textContent=value===null?'—':value+'%'
+  row.querySelector('.bar div').style.width=Math.max(0,Math.min(100,value||0))+'%'
+ })
 }
 function card(n,i){
  const s=state(n),run=s==='Running',g=n.gpus?.[0],color=run?'#b3f674':n.online?'#7dd3fc':'#697575'
- return `<article data-id="${n.pin}"><div class="row">${picker(n,i)}<span class="status ${s}">${s}</span></div>
+ if(page!=='Cluster'){
+  const jobs=page==='Workloads',terminal=page==='Terminal'
+  const action=jobs?'logs':terminal?'ssh':'models'
+  return `<article class="compact" data-id="${esc(n.pin)}">
+   ${icon(jobs?'activity':terminal?'square-terminal':'box')}
+   <div><h3>${esc(jobs?n.job.name:n.name)}</h3><div class="line">${esc(jobs?n.name+' · '+(run?'Running':n.online?'Exit '+(n.job.exit??'unknown'):'Offline'):n.host+' · '+(g?.name||'CPU'))}</div></div>
+   <span class="status ${s}">${s}</span>
+   <button data-action="${action}" ${n.online?'':'disabled'}>${jobs?'View logs':terminal?'Open SSH':'Manage models'}</button>
+   <button data-action="more" aria-label="Node details" title="Node details">${icon('ellipsis')}</button></article>`
+ }
+ return `<article data-id="${esc(n.pin)}"><div class="row">${picker(n,i)}<span class="status ${s}">${s}</span></div>
  <div class="machine">${tower(color)}<div><h3>${esc(n.name)}</h3><div class="line">${esc(n.online?(g?(n.gpus.length>1?n.gpus.length+' × ':'')+g.name:'CPU only')+' · '+Math.round(n.total/gb)+' GB RAM':'Connection unavailable')}</div><div class="ip">${esc(n.host)}</div></div></div>
- ${metric('GPU',n.online?g?.busy:null,color)}${metric('CPU',n.online?n.cpu:null,'#82bafa')}${metric('RAM',n.online?n.used/n.total*100:null,'#b9a2ff')}
+ ${metric('GPU',color)}${metric('CPU','#82bafa')}${metric('RAM','#b9a2ff')}
  <div class="job">${icon(run?'activity':'minus')}${esc(run?n.job.name:n.online?n.job?'Last exit · '+n.job.exit:'Ready for work':'Offline')}</div>
- <div class="row"><button data-action="${page==='Terminal'?'ssh':run?'logs':'start'}" ${!n.online?'disabled':''}>${icon(page==='Terminal'?'square-terminal':run?'scroll-text':'play')}${page==='Terminal'?'Open SSH':run?'View logs':'Run job'}</button><button title="Models" aria-label="Models" data-action="models">${icon('box')}</button><button title="SSH terminal" data-action="ssh" ${!n.online?'disabled':''}>${icon('square-terminal')}</button><button title="Server overview and storage" data-action="more">${icon('ellipsis')}</button></div></article>`
+ <div class="row"><button data-action="${run?'logs':'start'}" ${!n.online?'disabled':''}>${icon(run?'scroll-text':'play')}${run?'View logs':'Run job'}</button><button title="Models" aria-label="Models" data-action="models">${icon('box')}</button><button title="SSH terminal" data-action="ssh" ${!n.online?'disabled':''}>${icon('square-terminal')}</button><button title="Server overview and storage" data-action="more">${icon('ellipsis')}</button></div></article>`
 }
 function render(record=false){ team();showChat()
  const all=demo?samples:real,on=all.filter(n=>n.online),jobs=on.filter(n=>n.job?.running),gpu=on.flatMap(n=>n.gpus||[]).filter(g=>Number.isFinite(g.busy))
@@ -42,24 +59,79 @@ function render(record=false){ team();showChat()
  $('mode').textContent=demo?'Demo cluster · simulated':'Local cluster · '+(ready?'live':'connecting')
  $('toggle').textContent=demo?'Exit demo':'Try demo'
  $('title').textContent=page==='Cluster'?'Cluster overview':page
- $('stats').innerHTML=['Nodes online','Active jobs','GPU utilization','RAM in use'].map((label,i)=>{
+ document.title='Rackpilot · '+page
+ document.body.dataset.page=page
+ document.body.classList.toggle('demo',demo)
+ $('intro').textContent={
+  Cluster:'',Workloads:'See the latest job on each node and open its logs.',
+  Models:'Choose a node to browse downloads or configure shared model storage.',
+  Terminal:'Choose an online node to open a secure shell.',
+  Chat:demo?'Chat requires live nodes. Exit demo to use your own cluster.':'Host a model and chat with it across your selected nodes.'
+ }[page]
+ $('stats').hidden=page!=='Cluster'||!all.length
+ if(!$('stats').hidden)$('stats').innerHTML=['Nodes online','Active jobs','GPU utilization','RAM in use'].map((label,i)=>{
  let points=historyData.map(row=>row[i]||0)
  const max=Math.max(...points,1)
  return `<div class="stat"><div class="row" style="justify-content:flex-start">${icon(['server','boxes','cpu','memory-stick'][i])}${label}</div><b>${values[i]??'—'}${[' / '+all.length,'',avg===null?'':'%',' GB'][i]}</b>${points.length>1?`<svg class="spark" viewBox="0 0 100 40" preserveAspectRatio="none"><polyline fill="none" stroke="currentColor" stroke-width="2" points="${points.map((p,j)=>j*100/(points.length-1)+','+(38-34*p/max)).join(' ')}"/></svg>`:''}</div>`
  }).join('')
- const list=all.filter(n=>(page!=='Workloads'||n.job)&&(page!=='Terminal'||n.online)&&[n.name,n.host].join(' ').toLowerCase().includes($('search').value.toLowerCase())&&($('filter').selectedIndex===0||state(n)===$('filter').value))
- $('section').textContent=(page==='Terminal'?'Choose an SSH target':page==='Workloads'?'Recent jobs':'Nodes')+' ('+list.length+')'
- $('grid').innerHTML=list.map(n=>card(n,all.indexOf(n))).join('')||`<div class="empty">${tower('#b3f674')}<h2>${!all.length?'Connect your first computer':page==='Workloads'?'No matching jobs':'No matching nodes'}</h2><p>${!all.length?'Start the agent on a spare computer, then paste its pairing key here.':'Check the filters or return to the cluster view.'}</p>${!all.length?'<button class="primary" data-action="pair">Add node</button>':''}</div>`
+
+ const query=$('search').value.trim().toLowerCase()
+ const filtered=!!query||!!$('filter').selectedIndex
+ $('resetFilters').hidden=!filtered
+ $('filter').lastElementChild.hidden=page==='Terminal'
+ $('search').setAttribute('aria-label',page==='Workloads'?'Search jobs and nodes':'Search nodes and GPUs')
+ $('search').placeholder=page==='Workloads'?'Find job or node…':'Find node or GPU…'
+ const list=all.filter(n=>(page!=='Workloads'||n.job)&&(page!=='Terminal'||n.online)&&
+  [n.name,n.host,...(n.gpus||[]).map(g=>g.name),page==='Workloads'?n.job.name:''].join(' ').toLowerCase().includes(query)&&
+  (!$('filter').selectedIndex||state(n)===$('filter').value))
+ $('section').textContent=(page==='Workloads'?'Recent jobs':page==='Terminal'?'Online nodes':'Nodes')+' ('+list.length+')'
+ const grid=$('grid')
+ grid.hidden=page==='Chat'
+ document.querySelector('main>.toolbar').hidden=page==='Chat'||!all.length
+ if(page==='Chat')return
+ if(!list.length){
+  icons()
+  const pair=!all.length&&can('nodes')
+  const title=!all.length?(pair?'Connect your first computer':'No nodes connected'):filtered?'No results':page==='Workloads'?'No jobs yet':'No online nodes'
+  const hint=pair?'Install via SSH or paste a pairing key from an existing worker.':filtered?'Clear the filters to see all available results.':page==='Workloads'?'Start a job from the Cluster page.':'Check the connection to your workers.'
+  grid.innerHTML=`<div class="empty">${tower('#b3f674')}<h2>${title}</h2><p>${hint}</p>${pair?'<button class="primary" data-action="pair">Add node</button>':''}</div>`
+  return
+ }
+ // Keep unchanged controls mounted while readings update.
+ const old=new Map([...grid.children].map(el=>[el.dataset.id,el]))
+ list.forEach((n,i)=>{
+  const html=card(n,all.indexOf(n))
+  let el=old.get(n.pin)
+  old.delete(n.pin)
+  if(el?.source!==html){
+   const template=document.createElement('template')
+   template.innerHTML=html
+   el?.remove()
+   el=template.content.firstElementChild
+   el.source=html
+  }
+  if(page==='Cluster'){
+   readings(el,n)
+   const box=el.querySelector('input')
+   if(box)box.checked=selected.has(n.pin)
+  }
+  if(grid.children[i]!==el)grid.insertBefore(el,grid.children[i]||null)
+ })
+ old.forEach(el=>el.remove())
  icons()
 }
 async function refresh(){
  try{real=await api('list');if(!ready&&!real.length&&localStorage.mode!=='live')demo=true;ready=true;if(!demo||!historyData.length)render(true)}
  catch{$('mode').textContent='Controller unavailable'}
 }
+function demoHistory(){return Array.from({length:16},(_,i)=>[3+Math.floor(i/7),1+Math.floor(i/6),45+Math.sin(i)*10+i,76+i*4])}
 function switchMode(d){ selected.clear()
  demo=d;localStorage.mode=d?'demo':'live';historyData=[];$('search').value='';$('filter').selectedIndex=0
- if(d)historyData=Array.from({length:19},(_,i)=>[3+Math.floor(i/8),i<6?1:i<13?2:3,42+Math.sin(i*2)*10+i,76+i*3+Math.cos(i)*6])
- document.querySelector('nav button').click();render(true)
+ if(d)historyData=demoHistory()
+ filters.clear()
+ if(page!=='Chat'||d)navigate('Cluster',true)
+ else visitChat()
+ render(true)
 }
 function modal(title,html,label,fn){
  $('modalTitle').textContent=title;$('body').innerHTML=html;$('error').textContent='';$('submit').hidden=!label;$('submit').textContent=label||'';$('submit').disabled=false
@@ -72,13 +144,53 @@ $('close').onclick=()=>dialog.close()
 $('add').onclick=()=>addNode()
 $('toggle').onclick=()=>switchMode(!demo)
 $('search').oninput=$('filter').onchange=()=>render()
-document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{document.querySelector('nav .active').classList.remove('active');b.classList.add('active');page=b.dataset.page;render()})
+
+const tabs=[...document.querySelectorAll('nav button')]
+const filters=new Map()
+function navigate(name,push=false){
+ const target=tabs.find(b=>b.dataset.page===name&&getComputedStyle(b).display!=='none')||tabs[0]
+ const previous=page
+ filters.set(page,[$('search').value,$('filter').selectedIndex])
+ page=target.dataset.page
+ const [query,status]=filters.get(page)||['',0]
+ $('search').value=query
+ $('filter').selectedIndex=status
+ for(const b of tabs){
+  b.classList.toggle('active',b===target)
+  if(b===target)b.setAttribute('aria-current','page')
+  else b.removeAttribute('aria-current')
+ }
+ if(push&&location.hash!=='#'+page)history.pushState(null,'','#'+page)
+ render()
+ if(page==='Chat'&&!demo&&previous!==page)visitChat()
+ window.scrollTo(0,0)
+}
+tabs.forEach(b=>b.onclick=()=>navigate(b.dataset.page,true))
+window.addEventListener('hashchange',()=>navigate(location.hash.slice(1)))
+$('resetFilters').onclick=()=>{
+ $('search').value='';$('filter').selectedIndex=0
+ render();$('search').focus()
+}
+document.addEventListener('click',e=>{
+ if(!e.target.closest('#userMenu summary'))$('userMenu').open=false
+})
+document.addEventListener('keydown',e=>{
+ if(dialog.open)return
+ if(e.key==='Escape'&&$('userMenu').open){
+  $('userMenu').open=false;$('userMenu').querySelector('summary').focus()
+ }
+ if(e.key==='/'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.target.matches('input,textarea,select')&&$('search').offsetWidth){
+  e.preventDefault();$('search').focus();$('search').select()
+ }
+})
 $('grid').onclick=e=>{
  const b=e.target.closest('button');if(!b)return
  const op=b.dataset.action;if(op==='pair')return $('add').click()
- const n=(demo?samples:real).find(x=>x.pin===b.closest('article').dataset.id),pin=n.pin
+ const n=(demo?samples:real).find(x=>x.pin===b.closest('article').dataset.id)
+ if(!n)return
+ const pin=n.pin
  if(op==='models')return showOverview(n,openLogs,'models')
- if(page==='Terminal'&&op!=='more'&&!b.dataset.logs||op==='ssh'){
+ if(op==='ssh'){
  if(demo)return modal('SSH terminal','<p>SSH requires a connected computer. Exit demo and add a node to open a real shell.</p>')
  dialog.classList.add('wide');modal('SSH · '+n.name,'<div id="shell"></div>')
  term=new Terminal({cols:100,rows:28,fontSize:14,cursorBlink:true,convertEol:true});term.open($('shell'));term.focus()
@@ -104,7 +216,7 @@ $('grid').onclick=e=>{
  }
  showOverview(n,openLogs)
 }
-window.addEventListener('DOMContentLoaded',()=>{icons();refresh().then(()=>{if(demo)switchMode(true)})})
+window.addEventListener('DOMContentLoaded',()=>{icons();refresh().then(()=>{if(demo)historyData=demoHistory();navigate(location.hash.slice(1))})})
 async function tick(){await refresh();setTimeout(tick,6000)}setTimeout(tick,6000)
 
 
