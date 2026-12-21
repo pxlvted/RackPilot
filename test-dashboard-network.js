@@ -11,9 +11,11 @@ async function test(){
  try{
   await once(child.stdout,'data')
   const [lan,tail]=targets({Ethernet:[{family:'IPv4',address:'192.168.1.2',cidr:'192.168.1.2/24'}],Tailscale:[{family:'IPv4',address:'100.64.0.1'}]})
-  assert.equal(lan.allowSetup,true)
-  assert(!tail.allowSetup)
-  server=gateway(ip,peers,13982,lan.allowSetup).listen(13982,ip)
+  assert(lan.peers.check('192.168.1.3'))
+  assert(!lan.peers.check('192.168.2.3'))
+  assert(tail.peers.check('100.64.0.2'))
+  assert(!tail.peers.check('192.168.1.3'))
+  server=gateway(ip,peers,13982).listen(13982,ip)
   await once(server,'listening')
   const credentials={name:'owner',password:require('node:crypto').randomUUID()}
   function post(op,headers={}){
