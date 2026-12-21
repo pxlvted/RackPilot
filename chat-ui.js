@@ -60,6 +60,7 @@ async function visitChat(){
  chatSelection=new Set(selected)
  populateNodes()
  await chatAction('state')
+ if(!can('host'))return
  try{
   const adapters=await api('chat:adapters')
   $('chatAdapter').replaceChildren(new Option('Hugging Face base model',''),...adapters.map(a=>new Option(a.repo+' · '+new Date(a.date).toLocaleString(),a.id)))

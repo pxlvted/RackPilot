@@ -1,4 +1,5 @@
 ;(()=>{
+ if(!can('updates'))return
  const button=document.createElement('button')
  button.id='updateAll'
  button.type='button'

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rackpilot · Sign in</title><link rel="stylesheet" href="/style.css">
+<style>
+body{min-height:100dvh;display:grid;place-items:center;padding:20px}
+form{width:min(400px,100%);padding:32px;border-radius:18px;background:var(--card);border:1px solid var(--line)}
+strong{color:var(--green)}h1{font-size:26px;margin:26px 0 12px}
+label{display:grid;gap:8px;margin:18px 0}input,button{width:100%;min-width:0}
+p{color:var(--muted);line-height:1.5}
+</style></head>
+<body><form method="post">
+<strong>Rackpilot</strong>
+<h1>Sign in</h1><p id="intro">Use your dashboard account.</p>
+<label>Username<input name="username" required maxlength="40" autocomplete="username" autofocus></label>
+<label>Password<input name="password" type="password" required minlength="12" maxlength="256" autocomplete="current-password"></label>
+<p id="error" role="alert"></p><button class="primary">Sign in</button>
+</form>
+<script>
+const setup=SETUP_MODE,form=document.querySelector('form'),button=form.querySelector('button')
+if(setup){
+ document.querySelector('h1').textContent='Create your admin account'
+ document.querySelector('#intro').textContent='This account controls all workers and manages other accounts. Choose a password of at least 12 characters.'
+ form.password.autocomplete='new-password'
+ form.password.parentElement.insertAdjacentHTML('afterend','<label>Confirm password<input type="password" required name="confirm" autocomplete="new-password"></label>')
+ button.textContent='Create admin account'
+}
+form.onsubmit=async event=>{
+ event.preventDefault()
+ button.disabled=true
+ try{
+  const password=form.password.value
+  if(setup&&password!==form.confirm.value)throw Error('Passwords do not match.')
+  const response=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({op:setup?'auth:setup':'auth:login',name:form.username.value.trim(),password})})
+  const result=await response.json()
+  if(result.error)throw Error(result.error)
+  new BroadcastChannel('rackpilot-account').postMessage('login')
+  location.replace('/')
+ }catch(e){document.querySelector('#error').textContent=e.message}
+ finally{button.disabled=false}
+}
+</script></body></html>

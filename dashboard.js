@@ -117,24 +117,33 @@ async function api(a){
  if(a.op==='storage'){const result=await run(n,a);require('./pool').invalidate(n.pin);return result}
  return run(n,a)
 }
-const files={'/models-ui.js':'models-ui.js','/models.css':'models.css','/update-ui.js':'update-ui.js','/update.css':'update.css','/storage-ui.js':'storage-ui.js','/overview-ui.js':'overview-ui.js','/storage.css':'storage.css','/overview.css':'overview.css','/chat-ui.js':'chat-ui.js','/shared-ui.js':'shared-ui.js','/':'index.html','/app.js':'app.js','/style.css':'style.css','/icons.js':'node_modules/lucide/dist/umd/lucide.min.js','/term.js':'node_modules/@xterm/xterm/lib/xterm.js','/term.css':'node_modules/@xterm/xterm/css/xterm.css'}
+const accounts=require('./accounts')
+const files={'/access.js':'access.js','/models-ui.js':'models-ui.js','/models.css':'models.css','/update-ui.js':'update-ui.js','/update.css':'update.css','/storage-ui.js':'storage-ui.js','/overview-ui.js':'overview-ui.js','/storage.css':'storage.css','/overview.css':'overview.css','/chat-ui.js':'chat-ui.js','/shared-ui.js':'shared-ui.js','/':'index.html','/app.js':'app.js','/style.css':'style.css','/icons.js':'node_modules/lucide/dist/umd/lucide.min.js','/term.js':'node_modules/@xterm/xterm/lib/xterm.js','/term.css':'node_modules/@xterm/xterm/css/xterm.css'}
 const server=http.createServer(async(req,res)=>{
  res.setHeader('X-Frame-Options','DENY');res.setHeader('Cache-Control','no-store')
  if(req.headers.host!==addr){res.writeHead(403);return res.end()}
  if(req.url==='/api'&&req.method==='POST'&&req.headers.origin===origin&&req.headers['content-type']==='application/json'){
- try{let b='';for await(const chunk of req){b+=chunk;if(b.length>4194304)throw Error('Too large')}
- res.end(JSON.stringify(await api(JSON.parse(b))))}catch(e){res.end(JSON.stringify({error:e.message}))}return
+ res.setHeader('Content-Type','application/json')
+ try{const chunks=[];let size=0
+ for await(const chunk of req){if((size+=chunk.length)>4194304)throw Error('Too large');chunks.push(chunk)}
+ const b=Buffer.concat(chunks).toString()
+ res.end(JSON.stringify(await accounts.dispatch(req,res,JSON.parse(b),api)))}catch(e){res.end(JSON.stringify({error:e.message}))}return
  }
  if(!Object.hasOwn(files,req.url)){res.writeHead(404);return res.end()}
  res.setHeader('Content-Type',req.url.endsWith('js')?'application/javascript':req.url.endsWith('css')?'text/css':'text/html; charset=utf-8')
+ if(req.url==='/'){
+  const s=accounts.session(req)
+  if(!s)return res.end(fs.readFileSync('login.html','utf8').replace('SETUP_MODE',String(accounts.setup())))
+  return res.end(fs.readFileSync('index.html','utf8').replace('ACCOUNT_DATA',JSON.stringify(accounts.profile(s.user))))
+ }
  res.end(fs.readFileSync(files[req.url]))
 })
 let active
-const wss=new WebSocketServer({server,verifyClient:({origin:o,req})=>o===origin&&req.headers.host===addr})
+const wss=new WebSocketServer({server,verifyClient:({origin:o,req})=>{const s=accounts.session(req);return !!s&&accounts.can(s,'terminal')&&o===origin&&req.headers.host===addr}})
 wss.on('connection',async(ws,req)=>{
  const n=nodes.find(x=>'/ssh/'+x.pin===req.url);if(!n)return ws.close()
  if(sharing||updates.locked(n.pin))return ws.close(1013,'Worker update in progress')
- active?.close();active=ws;ws.workerPin=n.pin
+ active?.terminate();accounts.session(req).socket=ws;active=ws;ws.workerPin=n.pin
  try{const c=await connect(n);if(ws.readyState!==1)return c.end()
  ws.on('close',()=>c.end());c.on('close',()=>ws.close())
  c.shell({term:'xterm-256color',cols:100,rows:28},(err,s)=>{

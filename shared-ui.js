@@ -15,7 +15,7 @@ let latest={},preview={}
 function available(n){return state(n)==='Idle'&&(demo||n.sharedTraining)}
 function picker(n,i){
  const text='<small>NODE / '+String(i+1).padStart(2,'0')+'</small>'
- if(page!=='Cluster')return text
+ if(page!=='Cluster'||!can('train'))return text
  return '<label class="pick" title="'+(available(n)?'Include in shared training':state(n)==='Idle'?'Upgrade the agent':'Only idle computers can join')+'"><input type="checkbox" aria-label="Select '+esc(n.name)+'" '+(selected.has(n.pin)?'checked ':'')+(available(n)?'':'disabled')+'>'+text+'</label>'
 }
 function team(){
@@ -73,7 +73,7 @@ async function progress(){
  try{const was=latest.active;latest=await api('progress');team();if(was&&!latest.active)refresh()}catch{}
  setTimeout(progress,latest.active?900:5000)
 }
-progress()
+if(can('train'))progress()
 
 function setupHub(pins){
  const nodes=(demo?samples:real).filter(n=>pins.includes(n.pin))

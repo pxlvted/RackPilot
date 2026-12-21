@@ -9,7 +9,8 @@ const samples=['Atlas','Nova','Orion','Vega','Titan','Echo'].map((name,i)=>({
  job:[0,1,3].includes(i)?{running:true,name:['Llama 3 · Fine-tuning','Stable Diffusion · LoRA','','YOLO · Training'][i]}:null
 }))
 async function api(op,data={}){
- const r=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op,...data})})
+ const r=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json','X-Rackpilot-User':account.name},body:JSON.stringify({op,...data})})
+ if(r.status===401)location.reload()
  const result=await r.json();if(result.error)throw Error(result.error);return result
 }
 const state=n=>!n.online?'Offline':n.job?.running?'Running':'Idle'
@@ -31,7 +32,7 @@ function card(n,i){
  <div class="machine">${tower(color)}<div><h3>${esc(n.name)}</h3><div class="line">${esc(n.online?(g?(n.gpus.length>1?n.gpus.length+' × ':'')+g.name:'CPU only')+' · '+Math.round(n.total/gb)+' GB RAM':'Connection unavailable')}</div><div class="ip">${esc(n.host)}</div></div></div>
  ${metric('GPU',n.online?g?.busy:null,color)}${metric('CPU',n.online?n.cpu:null,'#82bafa')}${metric('RAM',n.online?n.used/n.total*100:null,'#b9a2ff')}
  <div class="job">${icon(run?'activity':'minus')}${esc(run?n.job.name:n.online?n.job?'Last exit · '+n.job.exit:'Ready for work':'Offline')}</div>
- <div class="row"><button data-action="${run?'logs':'start'}" ${!n.online?'disabled':''}>${icon(page==='Terminal'?'square-terminal':run?'scroll-text':'play')}${page==='Terminal'?'Open SSH':run?'View logs':'Run job'}</button><button title="Models" aria-label="Models" data-action="models">${icon('box')}</button><button title="SSH terminal" data-action="ssh" ${!n.online?'disabled':''}>${icon('square-terminal')}</button><button title="Server overview and storage" data-action="more">${icon('ellipsis')}</button></div></article>`
+ <div class="row"><button data-action="${page==='Terminal'?'ssh':run?'logs':'start'}" ${!n.online?'disabled':''}>${icon(page==='Terminal'?'square-terminal':run?'scroll-text':'play')}${page==='Terminal'?'Open SSH':run?'View logs':'Run job'}</button><button title="Models" aria-label="Models" data-action="models">${icon('box')}</button><button title="SSH terminal" data-action="ssh" ${!n.online?'disabled':''}>${icon('square-terminal')}</button><button title="Server overview and storage" data-action="more">${icon('ellipsis')}</button></div></article>`
 }
 function render(record=false){ team();showChat()
  const all=demo?samples:real,on=all.filter(n=>n.online),jobs=on.filter(n=>n.job?.running),gpu=on.flatMap(n=>n.gpus||[]).filter(g=>Number.isFinite(g.busy))
@@ -97,7 +98,7 @@ $('grid').onclick=e=>{
  }
  if(op==='logs')return openLogs()
  function openLogs(){
- modal(n.job.name,'<pre id="log"></pre>',n.job.running&&!n.job.shared?'Stop job':null,async()=>{if(demo){n.job.running=false;n.job.exit='Stopped'}else await api('stop',{pin})})
+ modal(n.job.name,'<pre id="log"></pre>',can('jobs')&&n.job.running&&!n.job.shared?'Stop job':null,async()=>{if(demo){n.job.running=false;n.job.exit='Stopped'}else await api('stop',{pin})})
  const el=$('log'),update=async()=>{try{el.textContent=demo?'Simulated job · '+n.job.name:(await api('logs',{pin})).log||'Waiting for output…'}catch(e){el.textContent=e.message}}
  update();poll=setInterval(update,2500);return
  }

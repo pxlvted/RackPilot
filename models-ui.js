@@ -97,7 +97,9 @@ function renderModels(root,node){
      await load()
     })
     remove.disabled=busy;remove.className='model-delete'
-    row.append(run);if(!m.shared)row.append(remove);rows.append(row)
+    if(can('host'))row.append(run)
+    if(can('manage')&&!m.shared)row.append(remove)
+    rows.append(row)
    }
    if(busy)timer=setTimeout(load,2500)
   }catch(e){find('.model-header strong').textContent='Cache unavailable';error.textContent=e.message}

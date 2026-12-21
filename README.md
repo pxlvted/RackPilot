@@ -1,6 +1,16 @@
 # Rackpilot
 
-Use Node.js 24 or newer on the controller for built-in SQLite. On this Windows computer double-click Start-Dashboard.cmd, or run npm start in this directory and open http://127.0.0.1:3080. If installing from source first run npm ci --ignore-scripts. Keep the controller console open. The dashboard listens only on loopback. Anyone with access to your local desktop or local processes may control the cluster.
+Use Node.js 24 or newer on the controller for built-in SQLite. On this Windows computer double-click Start-Dashboard.cmd, or run npm start in this directory and open http://127.0.0.1:3080. If installing from source first run npm ci --ignore-scripts. Keep the controller console open. The dashboard listens only on loopback. Keep the controller computer and its OS account trusted.
+
+## Dashboard accounts
+
+Open http://127.0.0.1:3080 immediately after installing or upgrading. The first person to complete setup becomes the administrator. Use a case-sensitive username and a password of 12?256 characters. Store the administrator password safely. There is no self-service recovery. The controller saves salted scrypt hashes in accounts.json in its profile. Include this file in protected profile backups.
+
+Use **Accounts** to create a user or select an existing user to change permissions, reset their password or disable access. All accounts see cluster status, job names, hardware, network and volume details. Grants apply across the cluster. Chat includes shared history. Only grant custom jobs or SSH to people trusted to run arbitrary commands as the worker service account. Saving an account signs out its sessions and closes its terminal. Running jobs continue.
+
+Sessions expire after 12 hours or a controller restart. Use **Sign out** before leaving a shared browser. Local processes and other services on the loopback host must be trusted. Dashboard login does not isolate OS users or protect an unlocked session.
+
+API clients must POST JSON with the exact dashboard Origin, sign in with `auth:login` using `name` and `password`, and retain the session cookie. Existing anonymous dashboard test clients need authentication. Run `node test-accounts.js` for an isolated Edge test.
 
 ## Add a Linux computer
 
