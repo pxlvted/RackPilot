@@ -65,7 +65,7 @@ function worker(stream,a,env){
  p.on('error',e=>log+=e.message)
  p.stdin.on('error',()=>{})
  if(a.session){
-  attached={key:a.session,...require('./resumable-worker')(p)}
+  attached={key:a.session,...require('./resumable-worker')(p,!a.chat)}
   attached.attach(stream)
  }else{
   stream.pipe(p.stdin);p.stdout.pipe(stream,{end:false})

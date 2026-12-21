@@ -8,7 +8,8 @@ if(process.env.RACK_RESUME_FIXTURE==='agent'){
    require('readline').createInterface({input:process.stdin}).on('line',line=>{
     const msg=JSON.parse(line)
     require('fs').writeFileSync(process.env.RACK_HOME+'/count',String(++count))
-    setTimeout(()=>console.log(JSON.stringify({count,pid:process.pid})),msg.delay)
+    const result=msg.op==='save'?{checkpoint:'YWJj'}:msg.op==='init'?{weights:'w',device:'CPU'}:msg.op==='forward'?{loss:count}:msg.op==='recovery'?{layer:msg.layer,count,a:1,b:2}:msg.op==='batch'?{loss:count,gradient:'g'}:msg.op==='update'?{weights:'w',moments:[count]}:{count,pid:process.pid}
+    setTimeout(()=>console.log(JSON.stringify(result)),msg.delay||30)
    })
   `],opts)
   return spawn(file,args,opts)
@@ -22,9 +23,9 @@ if(process.env.RACK_RESUME_FIXTURE==='agent'){
  const {keys,hash,save}=require('./common'),key=keys('controller'),host=keys('host')
  save('owner',key.public)
  const pin=hash(utils.parseKey(host.public).getPublicSSH())
- const agent=require('child_process').spawn(process.execPath,[__filename],{env:{...process.env,RACK_RESUME_FIXTURE:'agent',HF_HUB_CACHE:path.join(root,'hub'),BIND:'127.0.0.1',AGENT_PORT:'18879'}})
+ const agent=require('child_process').spawn(process.execPath,[__filename],{env:{...process.env,RACK_RESUME_FIXTURE:'agent',HF_DATASETS_CACHE:path.join(root,'data'),HF_HUB_CACHE:path.join(root,'hub'),BIND:'127.0.0.1',AGENT_PORT:'18879'}})
  agent.stderr.pipe(process.stderr)
- const sessions=new Set(),node={name:'test',host:'127.0.0.1'}
+ const sessions=new Set(),node={pin,name:'test',host:'127.0.0.1'}
  let last,blocked=false
  function connect(){
   if(blocked)throw Error('offline')
@@ -58,9 +59,36 @@ if(process.env.RACK_RESUME_FIXTURE==='agent'){
   last.destroy()
   await sleep(200)
   assert.deepEqual(await send({delay:0}),{pid:first.pid,count:3})
+  assert(send.solo)
+  const initial=await send({op:'solo',step:0,steps:8,weights:'w',layers:0,corpus:Buffer.alloc(100).toString('base64')})
+  assert.equal(initial.step,1)
+  blocked=true
+  last.destroy()
+  await sleep(2100)
+  assert.equal(fs.readFileSync(path.join(root,'count'),'utf8'),'19')
+  blocked=false
+  const complete=await send({op:'soloProgress'})
+  assert.equal(complete.step,8)
+  assert.deepEqual(complete.gru.moments,[19])
+  console.log('Solo training advanced through eight steps while disconnected and resynced')
   for(const s of sessions)s.end()
   await sleep(500)
   assert.equal((await status()).job.running,false)
+  const lora=await require('./channel')(node,{id:'lora',active:true,repo:'fixture'},connect,sessions,null,null,true)
+  const report=await lora({op:'solo',id:'lora',layers:2,step:0,steps:5})
+  assert.equal(report.step,1)
+  last.destroy()
+  await sleep(600)
+  assert.equal((await lora({op:'soloLayer',layer:0})).count,3)
+  assert.equal((await lora({op:'soloLayer',layer:1})).count,4)
+  assert.equal((await lora({op:'soloProgress'})).step,5)
+  assert.equal((await lora({op:'soloLayer',layer:1})).count,14)
+  last.destroy()
+  await sleep(100)
+  for(const s of sessions)s.end()
+  await sleep(1000)
+  assert.equal((await status()).job.running,false)
+  console.log('Frozen LoRA snapshot, final snapshot and detached stop passed')
   const source=await require('./channel')(node,{id:'fixture',active:true,repo:'fixture'},connect,sessions,null,'source',true)
   const before=await source({delay:0})
   last.destroy()
@@ -75,10 +103,28 @@ if(process.env.RACK_RESUME_FIXTURE==='agent'){
   const result=await status({op:'logs'})
   assert.equal(result.job.exit,0)
   assert.match(result.log,/12345/)
+  const pool=require('./pool'),nodes=[node],probe=(_,action)=>status(action)
+  pool.init(nodes,connect,probe)
+  let trainingLink
+  const train=require('./training')(nodes,async()=>trainingLink=await connect(),probe)
+  const run=await train({op:'train',pins:[pin],steps:30,text:'fixture '.repeat(20)})
+  for(let i=0;i<200&&run.active&&!run.step;i++)await sleep(50)
+  assert(run.step>0&&run.step<30,run.reason||run.status)
+  blocked=true
+  trainingLink.destroy()
+  await sleep(2600)
+  assert.equal(fs.readFileSync(path.join(root,'count'),'utf8'),'61')
+  blocked=false
+  for(let i=0;i<300&&run.active;i++)await sleep(50)
+  assert.equal(run.status,'Completed',run.reason)
+  assert.equal(run.step,30)
+  assert.equal(pool.objects().find(o=>o.name==='checkpoint.json').meta.step,30)
+  assert.equal((await pool.get(run.id,'model.pt')).toString(),'abc')
+  console.log('Controller resynced final checkpoint and exported the worker model')
   console.log('Shared model source reconnect and independent command completion passed')
   console.log('SSH loss during work, reply replay, idle reconnect and stop passed')
  }
- const timeout=setTimeout(()=>{agent.kill();process.exit(1)},25000)
+ const timeout=setTimeout(()=>{agent.kill();process.exit(1)},70000)
  test().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>{
   clearTimeout(timeout)
   for(const s of sessions)s.end()

@@ -35,9 +35,9 @@ function training(nodes,connect,probe){
   }
  }
  async function train(run,selected,data,saved={}){
-  async function commit(next,loss){
+  async function commit(next,loss,completed=run.step+1){
    if(!run.active||current!==run)throw Error('Stopped')
-   const state={...run,step:run.step+1,loss}
+   const state={...run,step:completed,loss}
    if(run.remote){
     const {step,loss,layerCount,revision}=state
     await pool.put(run,'checkpoint.json',Buffer.from(JSON.stringify(next)),{step,loss,layerCount,revision})
@@ -48,14 +48,41 @@ function training(nodes,connect,probe){
    Object.assign(saved,next)
    Object.assign(run,state)
   }
+  async function solo(send,ctl,options){
+   if(run.step===run.steps)return
+   pool.autonomous.add(run)
+   let report=await send({op:'solo',id:run.id,step:run.step,steps:run.steps,...options})
+   while(run.active){
+    if(!Number.isInteger(report.step)||report.step<=run.step||report.step>run.steps||!Number.isFinite(report.loss))
+     throw Error('Invalid worker training progress')
+    const next={}
+    if(options.layers){
+     next.layers=[]
+     for(let layer=0;layer<options.layers;layer++){
+      const snapshot=await send({op:'soloLayer',layer})
+      if(Object.keys(snapshot).length!==4)throw Error('Incomplete recovery snapshot')
+      next.layers.push(snapshot)
+     }
+    }else{
+     if(!report.gru?.moments||!report.gru.weights)throw Error('Missing optimizer state')
+     next.gru=report.gru
+    }
+    await commit(next,report.loss,report.step)
+    if(run.step>=run.steps)return
+    ctl.boundary()
+    report=await send({op:'soloProgress'})
+   }
+  }
   async function execute(workers,ctl){
+   pool.autonomous.delete(run)
    const corpus=pool.objects().find(o=>o.id===run.id&&o.name==='corpus.txt')
    if(run.pins.some(pin=>!corpus?.locations.some(t=>t.pin===pin)))run.dataFile=await pool.put(run,'corpus.txt',data)
-   if(run.repo)return require('./finetune')(run,workers,data,pool,saved,ctl,commit)
+   if(run.repo)return require('./finetune')(run,workers,data,pool,saved,ctl,commit,solo)
    const ready=await Promise.all(workers.map((send,i)=>send({op:'init',leader:i===0,resume:i===0?saved.gru:undefined})))
    run.devices=ready.map(r=>r.device)
    let weights=ready[0].weights
    ctl.ready();run.status='Training'
+   if(workers.length===1&&workers[0].solo)await solo(workers[0],ctl,{weights,corpus:data.toString('base64'),layers:0})
    const size=Math.floor(data.length/workers.length)
    for(let step=run.step;step<run.steps;step++){
     ctl.boundary()

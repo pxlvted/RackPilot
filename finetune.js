@@ -1,4 +1,4 @@
-module.exports=async function finetune(run,workers,data,pool,saved,ctl,commit){
+module.exports=async function finetune(run,workers,data,pool,saved,ctl,commit,solo){
  const count=workers.length
  const info=await require('./placement').place(run,workers,run.names,{allowCPU:run.allowCPU,text:data.toString()})
  async function snapshot(previous){
@@ -18,6 +18,7 @@ module.exports=async function finetune(run,workers,data,pool,saved,ctl,commit){
  }
  ctl.ready()
  run.status='Fine-tuning LoRA'
+ if(count===1&&workers[0].solo)await solo(workers[0],ctl,{layers:run.layerCount})
  for(let step=run.step;step<run.steps;step++){
   ctl.boundary()
   let packet={}

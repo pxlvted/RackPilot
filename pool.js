@@ -2,6 +2,7 @@ const crypto=require('node:crypto'),disk=require('./recovery')
 const hash=b=>crypto.createHash('sha256').update(b).digest('hex')
 const path=require('node:path')
 const catalog=disk.read('objects')||{}
+const autonomous=new WeakSet()
 const links=new Map(),offline=new Map(),folders=new Map()
 let nodes,connect,run
 function init(list,open,probe){nodes=list;connect=open;run=probe}
@@ -101,7 +102,7 @@ async function put(job,name,data,meta={}){
   }catch(e){invalidate(pin);throw e}
  }))
  let writes=await attempt()
- while(job.active&&Date.now()<deadline&&writes.every(w=>w.status==='rejected')&&
+ while(job.active&&(autonomous.has(job)||Date.now()<deadline)&&writes.every(w=>w.status==='rejected')&&
        writes.some(w=>transient.test(w.reason?.message))){
   await new Promise(resolve=>setTimeout(resolve,3000))
   if(!job.active)break
@@ -117,4 +118,4 @@ async function put(job,name,data,meta={}){
  }
  return 'workers://'+k
 }
-module.exports={init,invalidate,put,get,objects:()=>Object.values(catalog)}
+module.exports={autonomous,init,invalidate,put,get,objects:()=>Object.values(catalog)}
