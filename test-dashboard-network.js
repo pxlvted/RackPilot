@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),{once}=require('node:events')
 const home=process.env.RACK_HOME=fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(),'rack-net-'))
 process.env.PORT='13982'
-const {gateway}=require('./dashboard-network')
+const {gateway,targets}=require('./dashboard-network')
 const child=require('node:child_process').spawn(process.execPath,['dashboard.js'],{stdio:['ignore','pipe','inherit']})
 async function test(){
  const ip='127.0.0.2',origin='http://'+ip+':13982',local='http://127.0.0.1:13982'
@@ -10,7 +10,10 @@ async function test(){
  let server
  try{
   await once(child.stdout,'data')
-  server=gateway(ip,peers,13982).listen(13982,ip)
+  const [lan,tail]=targets({Ethernet:[{family:'IPv4',address:'192.168.1.2',cidr:'192.168.1.2/24'}],Tailscale:[{family:'IPv4',address:'100.64.0.1'}]})
+  assert.equal(lan.allowSetup,true)
+  assert(!tail.allowSetup)
+  server=gateway(ip,peers,13982,lan.allowSetup).listen(13982,ip)
   await once(server,'listening')
   const credentials={name:'owner',password:require('node:crypto').randomUUID()}
   function post(op,headers={}){
@@ -20,9 +23,13 @@ async function test(){
     }).on('error',reject).end(JSON.stringify({op,...credentials}))
    })
   }
-  assert.equal((await post('auth:setup')).statusCode,403)
-  const setup=await fetch(local+'/api',{method:'POST',headers:{origin:local,'content-type':'application/json'},body:JSON.stringify({op:'auth:setup',...credentials})})
+  assert.match(await (await fetch(origin)).text(),/const setup=true/)
+  const create=()=>fetch(origin+'/api',{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify({op:'auth:setup',...credentials})})
+  assert.equal((await post('auth:setup',{origin:local})).statusCode,403)
+  const setup=await create()
   assert.deepEqual(await setup.json(),{})
+  assert.match((await (await create()).json()).error,/Already configured/)
+  assert.match(await (await fetch(origin)).text(),/const setup=false/)
   assert.equal((await post('list',{origin:local})).statusCode,403)
   assert.equal((await post('list',{host:ip+':1234'})).statusCode,403)
   assert.equal((await post('list')).statusCode,401)

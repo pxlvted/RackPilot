@@ -11,7 +11,8 @@ const samples=['Atlas','Nova','Orion','Vega','Titan','Echo'].map((name,i)=>({
 async function api(op,data={}){
  const r=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json','X-Rackpilot-User':account.name},body:JSON.stringify({op,...data})})
  if(r.status===401)location.reload()
- const result=await r.json();if(result.error)throw Error(result.error);return result
+ const result=await r.json().catch(()=>{throw Error('Invalid dashboard response (HTTP '+r.status+'). Check the dashboard address and refresh the page.')})
+ if(result.error)throw Error(result.error);return result
 }
 const state=n=>!n.online?'Offline':n.job?.running?'Running':'Idle'
 function tower(color){

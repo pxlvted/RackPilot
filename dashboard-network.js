@@ -1,7 +1,7 @@
 const http=require('node:http'),net=require('node:net')
 const {networkInterfaces}=require('node:os')
 
-function gateway(ip,peers,port){
+function gateway(ip,peers,port,allowSetup=false){
  const host=ip+':'+port,origin='http://'+host,local='127.0.0.1:'+port
  function allowed(req){
   return req.headers.host===host&&peers.check(req.socket.remoteAddress)&&
@@ -13,7 +13,11 @@ function gateway(ip,peers,port){
   return http.request({hostname:'127.0.0.1',port,path:req.url,method:req.method,headers,agent:false})
  }
  const server=http.createServer(async(req,res)=>{
-  function fail(status){if(!res.headersSent)res.writeHead(status);res.end()}
+  function fail(status,error='Dashboard request failed (HTTP '+status+').'){
+   if(res.headersSent)return res.destroy()
+   res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'})
+   res.end(JSON.stringify({error}))
+  }
   if(!allowed(req)||!/^\/[\w.-]*$/.test(req.url))return fail(403)
   let body
   if(req.method==='POST'){
@@ -26,7 +30,7 @@ function gateway(ip,peers,port){
      chunks.push(chunk)
     }
     body=Buffer.concat(chunks)
-    if(JSON.parse(body.toString())?.op==='auth:setup')return fail(403)
+    if(JSON.parse(body.toString())?.op==='auth:setup'&&!allowSetup)return fail(403,'Create the first admin account at http://'+local+' on the controller computer.')
    }catch{return fail(400)}
   }else if(req.method!=='GET')return fail(405)
   const proxy=upstream(req,body?{'content-type':'application/json','content-length':body.length}:{})
@@ -71,7 +75,7 @@ function targets(interfaces){
     if(!Number.isInteger(bits)||bits<1||bits>32)continue
     const subnet=new net.BlockList()
     subnet.addSubnet(address,bits)
-    result.push({name,address,peers:{check:ip=>lan.check(ip)&&subnet.check(ip)}})
+    result.push({name,address,allowSetup:true,peers:{check:ip=>lan.check(ip)&&subnet.check(ip)}})
    }
   }
  }
@@ -79,8 +83,8 @@ function targets(interfaces){
 }
 
 function start(port=3080){
- for(const {name,address,peers} of targets(networkInterfaces())){
-  gateway(address,peers,port).on('error',e=>console.error('Dashboard HTTP',address,e.code))
+ for(const {name,address,peers,allowSetup} of targets(networkInterfaces())){
+  gateway(address,peers,port,allowSetup).on('error',e=>console.error('Dashboard HTTP',address,e.code))
    .listen(port,address,()=>console.log(name+' http://'+address+':'+port))
  }
 }

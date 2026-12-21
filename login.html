@@ -33,7 +33,7 @@ form.onsubmit=async event=>{
   if(setup&&password!==form.confirm.value)throw Error('Passwords do not match.')
   const response=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},
    body:JSON.stringify({op:setup?'auth:setup':'auth:login',name:form.username.value.trim(),password})})
-  const result=await response.json()
+  const result=await response.json().catch(()=>{throw Error('Invalid dashboard response (HTTP '+response.status+'). Check the dashboard address and refresh the page.')})
   if(result.error)throw Error(result.error)
   new BroadcastChannel('rackpilot-account').postMessage('login')
   location.replace('/')

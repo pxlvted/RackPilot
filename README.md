@@ -1,6 +1,6 @@
 # Rackpilot
 
-Use Node.js 24 or newer. Run `npm install` once and `npm start` to launch the dashboard. Keep the console open. Complete setup at http://127.0.0.1:3080. The default profile automatically prints HTTP links for private Wi-Fi and Ethernet interfaces and Tailscale on port 3080. LAN clients must be on the corresponding subnet. Tailscale clients must use their Tailscale IPv4 address. Set RACK_NETWORK=0 for local access only.
+Use Node.js 24 or newer. Run `npm install` once and `npm start` to launch the dashboard. Keep the console open. Complete setup at http://127.0.0.1:3080 or the printed LAN address. The default profile automatically prints HTTP links for private Wi-Fi and Ethernet interfaces and Tailscale on port 3080. LAN clients must be on the corresponding subnet. Tailscale clients must use their Tailscale IPv4 address. Set RACK_NETWORK=0 for local access only.
 
 Rackpilot prints HTTP addresses at startup and does not manage TLS certificates. Restart after interface changes. Network selection is in dashboard-network.js. HTTP carries passwords, cookies and terminal traffic in cleartext. Keep port 3080 private and restrict inbound traffic to Caddy where possible.
 
@@ -16,7 +16,7 @@ For HTTPS through Caddy, replace rack.example.com and 192.168.10.176 with your h
 
 ## Dashboard accounts
 
-Open http://127.0.0.1:3080 immediately after installing or upgrading. The first person to complete setup becomes the administrator. Use a case-sensitive username and a password of 8–256 characters. Store the administrator password safely. There is no self-service recovery. The controller saves salted scrypt hashes in accounts.json in its profile. Include this file in protected profile backups.
+Complete setup immediately on the controller or from a trusted LAN. Anyone who can reach the LAN dashboard, including through a reverse proxy, can claim the first administrator account until setup finishes. Direct Tailscale setup remains blocked. Use a case-sensitive username and a password of 8–256 characters. Store the administrator password safely. There is no self-service recovery. The controller saves salted scrypt hashes in accounts.json in its profile. Include this file in protected profile backups.
 
 Use **Accounts** to create a user or select an existing user to change permissions, reset their password or disable access. All accounts see cluster status, job names, hardware, network and volume details. Grants apply across the cluster. Chat includes shared history. Only grant custom jobs or SSH to people trusted to run arbitrary commands as the worker service account. Saving an account signs out its sessions and closes its terminal. Running jobs continue.
 
