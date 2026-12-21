@@ -1,3 +1,57 @@
+let inventoryKey='',inventoryVersion=0,inventoryExpiry=0
+async function renderModelInventory(nodes,force=false){
+ let panel=$('modelInventory')
+ if(!nodes.length){
+  panel?.remove()
+  inventoryKey=''
+  inventoryVersion++
+  return
+ }
+ const key=JSON.stringify(nodes.map(n=>[n.pin,n.name,n.online]))
+ if(!force&&key===inventoryKey&&Date.now()<inventoryExpiry)return
+ inventoryKey=key
+ inventoryExpiry=Infinity
+ const version=++inventoryVersion
+ if(!panel){
+  panel=document.createElement('section')
+  panel.id='modelInventory'
+  panel.innerHTML='<div class="model-header"><h2>Downloaded models</h2><button type="button">Refresh models</button></div><div role="status">Checking servers…</div>'
+  document.querySelector('main>.toolbar').before(panel)
+ }
+ const refresh=panel.querySelector('button'),body=panel.lastElementChild
+ refresh.disabled=true
+ refresh.onclick=()=>renderModelInventory(nodes,true)
+ const models=new Map(),offline=[],failed=[],pending=nodes.filter(n=>n.online)
+ for(const n of nodes)if(!n.online)offline.push(n.name)
+ function paint(){
+  const entries=[...models].sort(([a],[b])=>a.localeCompare(b))
+  body.innerHTML=entries.map(([repo,hosts])=>
+   '<div class="model-row"><b>'+esc(repo)+'</b><span>Stored on <strong>'+hosts.sort().map(esc).join(', ')+'</strong></span></div>'
+  ).join('')||'<p>No downloaded models found on checked servers.</p>'
+  if(offline.length)body.innerHTML+='<p>Offline · '+offline.map(esc).join(', ')+'</p>'
+  if(failed.length)body.innerHTML+='<p>Cache unavailable · '+failed.map(esc).join(', ')+'</p>'
+ }
+ async function scan(){
+  while(pending.length&&version===inventoryVersion){
+   const n=pending.shift()
+   try{
+    // Shared rows describe another server. Count only this worker's own cache.
+    const {rows}=await api('models:list',{pin:n.pin})
+    for(const m of rows){
+     if(!m.revisions?.length)continue
+     if(!models.has(m.repo))models.set(m.repo,[])
+     models.get(m.repo).push(n.name)
+    }
+   }catch{failed.push(n.name)}
+  }
+ }
+ await Promise.all([scan(),scan(),scan()])
+ if(version!==inventoryVersion)return
+ paint()
+ refresh.disabled=false
+ inventoryExpiry=Date.now()+60000
+}
+
 function renderModels(root,node){
  const {pin}=node
  root.innerHTML='<div class="model-tools"><label>Hugging Face model ID<input placeholder="Qwen/Qwen2.5-0.5B-Instruct" autocomplete="off"></label><button type="button" data-search>Search</button><button type="button" class="primary" data-download>Download</button></div>'+
@@ -31,6 +85,9 @@ function renderModels(root,node){
   }catch(e){error.textContent=e.message;save.disabled=false}
  }
  const live=()=>dialog.open&&root.isConnected
+ dialog.addEventListener('close',()=>{
+  if(page==='Models'&&!demo&&can('models'))renderModelInventory(real,true)
+ },{once:true})
  const size=n=>{const i=Math.min(4,Math.floor(Math.log2(Math.max(n,1))/10));return (n/1024**i).toFixed(i?2:0)+' '+['B','KiB','MiB','GiB','TiB'][i]}
  let timer,loading=false
  function report(t){

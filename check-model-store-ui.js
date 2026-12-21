@@ -8,7 +8,24 @@ async function test(){
   await p.setContent('<dialog open><div id="ov-models"></div></dialog>')
   await p.addStyleTag({path:'models.css'})
   await p.addScriptTag({path:'models-ui.js'})
+  await p.evaluate(async()=>{
+   document.body.insertAdjacentHTML('afterbegin','<main><section class="toolbar"></section></main>')
+   window.$=id=>document.getElementById(id)
+   window.esc=s=>s.replaceAll('<','&lt;')
+   const model={repo:'sample/tiny',revisions:['abc']}
+   window.api=async(op,{pin})=>{
+    if(pin==='Down')throw Error('Unavailable')
+    return {rows:pin==='Client'?[]:[model,{repo:'partial',revisions:[]}],shared:[model]}
+   }
+   await renderModelInventory(['Library','Client','Backup','Down','Offline'].map(name=>({name,pin:name,online:name!=='Offline'})))
+  })
+  assert.deepEqual(await p.locator('#modelInventory .model-row').allTextContents(),['sample/tinyStored on Backup, Library'])
+  assert.match(await p.locator('#modelInventory').innerText(),/Cache unavailable · Down/)
+  assert.match(await p.locator('#modelInventory').innerText(),/Offline · Offline/)
+  await p.evaluate(()=>renderModelInventory([]))
+  assert.equal(await p.locator('#modelInventory').count(),0)
   await p.evaluate(()=>{
+   window.can=()=>true
    window.dialog=document.querySelector('dialog')
    window.esc=s=>s.replaceAll('<','&lt;')
    window.settings={pin:'',keep:false}

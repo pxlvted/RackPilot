@@ -95,6 +95,7 @@ function render(record=false){ team();showChat()
   $('toggle').hidden=!demo
  }
  grid.hidden=page==='Chat'||assistant
+ renderModelInventory(page==='Models'&&!demo&&can('models')?all:[])
  document.querySelector('main>.toolbar').hidden=grid.hidden||!all.length
  if(grid.hidden)return
  if(!list.length){

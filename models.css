@@ -1,3 +1,9 @@
+#modelInventory{margin:20px 0 32px;overflow-wrap:anywhere}
+#modelInventory .model-header{justify-content:space-between;border:0}
+#modelInventory h2{margin:0}
+#modelInventory .model-row b{flex:1 1 260px}
+#modelInventory .model-row span{flex:1 1 220px;color:var(--muted)}
+#modelInventory .model-row strong{color:var(--green)}
 #ov-models{overflow-wrap:anywhere}
 .model-tools,.model-header,.model-row{display:flex;gap:9px;align-items:center;flex-wrap:wrap}
 .model-tools{align-items:flex-end}
