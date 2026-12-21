@@ -5,7 +5,7 @@ accountEvents.onmessage=()=>location.replace('/')
  const restrictions={
   jobs:'[data-action=start]',logs:'[data-action=logs],#ovLogs',
   nodes:'#add,[data-action=pair],#ovRemove',
-  terminal:'[data-page=Terminal],[data-action=ssh]',
+  hostssh:'[data-page=Terminal],[data-action=ssh]',
   storage:'[data-panel=storage]',
   models:'[data-page=Models],[data-action=models],[data-panel=models]',
   manage:'.model-tools,.model-storage label,.model-storage button',

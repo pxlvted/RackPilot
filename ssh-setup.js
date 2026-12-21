@@ -17,7 +17,7 @@ function login({host,port,username,password,expected}){
    hostVerifier:b=>{seen=fingerprint(b);return seen===expected}})
  })
 }
-// The password goes only to SSH authentication and, if prompted, sudo stdin.
+// During installation only SSH authentication and sudo stdin receive the password.
 // Send the installer only after the privileged shell confirms readiness.
 const command='if [ "$(id -u)" = 0 ]; then echo RACK_READY; exec sh -s; elif command -v sudo >/dev/null; then exec sudo -k -S -p RACK_SUDO sh -c "echo RACK_READY; exec sh -s"; else exec doas -n sh -c "echo RACK_READY; exec sh -s"; fi'
 const preflight=String.raw`set -eu
@@ -114,7 +114,7 @@ function install(c,password,progress,write=()=>{},publicKey,replace=false){
      return resolve(pin)
     }
     const m=output.match(/:7822\/([\w-]{43}\/[\w-]{22})(?=\s|$)/)
-    if(!m)return fail('No new invitation found. Check the worker service and pair manually.')
+    if(!m)return fail('No new invitation found. Check the worker service and retry SSH setup.')
     resolve(m[1])
    })
   })
@@ -146,8 +146,8 @@ function setup(nodes,tunnelKey,controllerKey,reconnect){
     await require('./ssh-tunnel').authorize(c,tunnelKey)
    }finally{c.end()}
    progress('Verifying the worker through SSH port '+port)
-   try{await reconnect({host,port,pin,tunnel:{username,expected}})}
-   catch{throw Error('Installed, but the SSH tunnel failed. Check public key login and the worker service, then retry Reinstall and relink.')}
+   try{await reconnect({host,port,pin,tunnel:{username,expected}},password)}
+   catch(e){if(e.message.startsWith("Cannot protect"))throw e;throw Error('Installed, but the SSH tunnel failed. Check public key login and the worker service, then retry Reinstall and relink.')}
    progress('Worker installed and linked');state.active=false;state.linked=true
   })().catch(e=>{progress(e.message);state.active=false;state.failed=true})
   return state

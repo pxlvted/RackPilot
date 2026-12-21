@@ -3,6 +3,7 @@
  <button id="aiLaunch" class="primary">${icon('sparkles')} Assistant</button>
  <section id="aiPanel" aria-label="Rackpilot assistant" hidden>
   <div class="row"><b>Rackpilot assistant</b><button id="aiNew">New chat</button><button id="aiPrefs" aria-label="Assistant settings">${icon('settings')}</button><button id="aiClose" aria-label="Close assistant">${icon('x')}</button></div>
+  <div class="row"><label><input type="checkbox" id="aiAgent"> Agent mode</label><button id="aiTools">Tools</button><span id="aiStep"></span><button id="aiStop" hidden>Stop</button></div>
   <div id="aiFeed" role="log"></div>
   <form id="aiForm"><textarea id="aiInput" maxlength="16000" placeholder="Ask about your cluster..." aria-label="Message assistant"></textarea>
    <div class="row"><span id="aiStatus"></span><button class="primary" id="aiSend">Send</button></div>
@@ -11,14 +12,41 @@
  icons()
  const feed=$('aiFeed'),input=$('aiInput'),status=$('aiStatus')
  const licenses=new Map()
- let history=[],samples=new Map(),generation=0,pending,config
+ let history=[],samples=new Map(),generation=0,pending,config,wake,remaining=[]
+ const agent=$('aiAgent')
+ agent.onchange=()=>{
+  input.placeholder=agent.checked?'One task per line. Shift+Enter adds a task.':'Ask about your cluster...'
+  $('aiSend').textContent=agent.checked?'Run tasks':'Send'
+  if(agent.checked)line('Tasks run in order. Use Shift+Enter between tasks. Keep this tab open. Changes still require approval.','note')
+ }
+ function busy(value){
+  $('aiSend').disabled=agent.disabled=value
+  $('aiStop').hidden=!value
+  $('aiStep').textContent=''
+ }
+ function interrupt(){
+  generation++;pending?.(false);wake?.();busy(false)
+ }
+ function restoreQueue(){
+  if(!remaining.length)return
+  line('Queue stopped. Unstarted tasks are in the composer.','note')
+  input.value=[...remaining,input.value].filter(Boolean).join('\n')
+  remaining=[]
+ }
+ $('aiStop').onclick=()=>{
+  interrupt()
+  restoreQueue()
+  status.textContent='Stopped'
+  line('Stopped the assistant. Already submitted work may still be running.')
+  history.push({role:'user',content:'Stopped by user. Check dashboard state before assuming completion.'})
+ }
  function line(text,style=''){
   const el=document.createElement('div')
   el.className=style;el.textContent=text;feed.append(el);feed.scrollTop=feed.scrollHeight
   return el
  }
  function reset(){
-  generation++;pending?.(false);history=[];samples.clear();licenses.clear();feed.replaceChildren()
+  interrupt();remaining=[];history=[];samples.clear();licenses.clear();feed.replaceChildren()
   line('What would you like to do?')
   line('Try "Find astronomy training data and fine-tune a small Qwen model on idle workers."')
   line('Your provider receives messages, worker details and requested results. Review actions carefully. Never paste secrets here. New chat clears this window.','note')
@@ -26,6 +54,23 @@
   status.textContent=demo?'Exit demo to use the assistant.':config?.model||'Set up your provider in settings.'
  }
  $('aiNew').onclick=reset
+ $('aiTools').onclick=()=>{
+  if(!config)return
+  modal('Assistant tools','<input type="search" placeholder="Filter tools" id="aiFilter"><div id="aiGuide"></div>')
+  const filter=$('aiFilter'),guide=$('aiGuide')
+  filter.oninput=()=>{
+   guide.replaceChildren()
+   for(const [op,description] of config.guide){
+    if(!(op+' '+description).toLowerCase().includes(filter.value.toLowerCase()))continue
+    const b=document.createElement('button')
+    b.type='button';b.textContent=op
+    b.onclick=()=>{dialog.close();input.value='Use '+op+' to '+description;input.focus()}
+    const p=document.createElement('p');p.textContent=description
+    guide.append(b,p)
+   }
+  }
+  filter.oninput()
+ }
  $('aiLaunch').onclick=async()=>{
   $('aiPanel').hidden=false;$('aiLaunch').hidden=true;input.focus()
   try{
@@ -57,7 +102,7 @@
   return new Promise(resolve=>{
    const targets=real.filter(n=>n.pin===action.pin||Array.isArray(action.pins)&&action.pins.includes(n.pin))
    const title=action.op+(targets.length?' on '+targets.map(n=>n.name).join(', '):'')
-   const box=line(title+'\nResults may be sent to your provider.'+(action.op==='train'?' Confirm you have rights to train on this text.':''))
+   const box=line(title+(action.op==='host:exec'?'\nRuns as the host SSH login. Command output will be sent to your AI provider.':'\nResults may be sent to your provider.')+(action.op==='train'?' Confirm you have rights to train on this text.':''))
    box.id='aiReview'
    const pre=document.createElement('pre')
    pre.textContent=JSON.stringify(action,null,2).replace(/[\u202a-\u202e\u2066-\u2069]/g,c=>'\\u'+c.charCodeAt(0).toString(16))
@@ -77,35 +122,142 @@
    box.scrollIntoView({block:'nearest'})
   })
  }
- const automatic=['list','hub','progress','models:settings','models:list','updates:status','datasets:search','datasets:splits','datasets:rows']
+ const automatic=['cluster:health','cluster:capacity','cluster:jobs','cluster:find','training:check','samples:list','samples:combine','hub:inspect','datasets:columns','list','hub','progress','models:settings','models:list','updates:status','datasets:search','datasets:splits','datasets:rows']
  function stage(a,rows){
   const fields=a.fields||Object.keys(rows[0]||{}).filter(k=>typeof rows[0][k]==='string')
   const text=rows.map(row=>fields.map(k=>typeof row[k]==='string'?row[k]:'').filter(Boolean).join('\n')).filter(Boolean).join('\n\n').slice(0,200000)
   if(!text)throw Error('No text found. Columns: '+Object.keys(rows[0]||{}).join(', '))
-  const sampleId=String(samples.size+1),source={dataset:a.dataset,license:licenses.get(a.dataset)||'unknown',config:a.config,split:a.split,fields}
+  const sampleId=String(samples.size+1),source={dataset:a.dataset,offset:a.offset||0,rows:rows.length,license:licenses.get(a.dataset)||'unknown',config:a.config,split:a.split,fields}
   samples.set(sampleId,{text,source})
   line('Sample '+sampleId+' from '+a.dataset+' / '+a.split+' ('+text.length+' characters)')
   return {sampleId,source,characters:text.length,preview:text.slice(0,600)}
  }
- async function run(id){
+ async function perform(a){
+  const {op}=a
+  if(op==='samples:list')return [...samples].map(([sampleId,{source,text}])=>({sampleId,source,characters:text.length}))
+  if(op==='samples:combine'){
+   const parts=a.sampleIds.map(id=>samples.get(id))
+   if(!parts.length||parts.some(p=>!p))throw Error('Choose existing samples from samples:list.')
+   const text=[...new Set(parts.flatMap(p=>p.text.split(/\n\n+/)))].join('\n\n')
+   if(text.length>600000)throw Error('Combine fewer samples (600,000 character limit).')
+   const sampleId=String(samples.size+1),source={sampleIds:a.sampleIds,sources:parts.flatMap(p=>p.source.sources||[p.source]).slice(0,20)}
+   samples.set(sampleId,{source,text})
+   return {sampleId,source,characters:text.length}
+  }
+  if(op==='disk:summary'){
+   const inv=await api('inventory',{pin:a.pin})
+   return inv.drives.map(({label,free,total,writable})=>({label,free,total,writable}))
+  }
+  if(!op.startsWith('cluster:')&&op!=='training:check')return api(op,a)
+  const workers=(await api('list')).map(n=>{
+   const g=n.gpus?.[0]
+   return {pin:n.pin,name:n.name,platform:n.platform,online:n.online,busy:!!n.job?.running,job:n.job,
+    gpu:g?.name,freeGpuMiB:g?g.total-g.used:null,freeRamBytes:n.total-n.used,hf:n.hfPipeline,hostLogin:n.hostLogin}
+  })
+  if(op==='cluster:jobs')return workers.filter(n=>n.job)
+  if(op==='cluster:find')return workers.filter(n=>[n.name,n.platform,n.gpu].join(' ').toLowerCase().includes(a.query.toLowerCase()))
+  if(op==='cluster:capacity')return workers.filter(n=>n.online&&!n.busy).sort((x,y)=>y.freeGpuMiB-x.freeGpuMiB)
+  if(op==='cluster:health')return {total:workers.length,offline:workers.filter(n=>!n.online),busy:workers.filter(n=>n.busy),lowRam:workers.filter(n=>n.freeRamBytes<2**30)}
+  const issues=[]
+  if(!a.pins.length||new Set(a.pins).size!==a.pins.length)issues.push('Select distinct workers.')
+  if((await api('progress')).active)issues.push('Training already active.')
+  for(const pin of a.pins){
+   const n=workers.find(w=>w.pin===pin)
+   if(!n?.online||n.busy)issues.push(pin+' unavailable')
+   else if(a.repo){
+    if(!n.hf)issues.push(n.name+' lacks HF pipeline support')
+    if(!n.gpu&&!a.allowCPU)issues.push(n.name+' has no detected GPU')
+   }
+  }
+  return {issues,workers:workers.filter(n=>a.pins.includes(n.pin)),note:'Preliminary only. Layer fit and dependencies checked at launch.'}
+ }
+ async function monitor(a,result,active){
+  const {op,pin}=a
+  const check={
+   train:'progress',start:'list','chat:load':'chat:state','chat:send':'chat:state',
+   'updates:start':'updates:status','updates:restart':'updates:status',
+   'models:download':'models:list','setup:start':'setup:status'
+  }[op]
+  if(!check)return result
+  const original=result
+  while(active()){
+   let waiting=result.active,failed=result.failed,detail=result.status
+   if(op==='train'||check==='chat:state'){
+    if(!original.id||result.id!==original.id)throw Error('The tracked session changed.')
+    if(op==='train'){
+     failed=!waiting&&result.status!=='Completed'
+     if(result.steps)detail+=' '+(result.step||0)+'/'+result.steps
+    }else{
+     waiting=result.active&&result.status!=='Ready'
+     failed=!waiting&&result.status!=='Ready'
+    }
+   }else if(op==='start'){
+    if(!result.job||result.job.start!==original.job.start)throw Error('Worker job changed.')
+    waiting=result.job.running;failed=!waiting&&result.job.exit!==0
+    detail=waiting?'Running job':'Exit '+result.job.exit
+   }else if(op==='models:download'){
+    if(result.task?.repo!==a.repo)throw Error('Download changed.')
+    waiting=result.task.active;detail=result.task.status;failed=!waiting&&detail!=='Downloaded'
+   }else if(check==='updates:status'){
+    failed=!waiting&&result.items.some(item=>item.status==='Failed')
+   }
+   if(failed)throw Error(result.reason||detail||'Operation unsuccessful')
+   if(!waiting){
+    line(op+' finished','note')
+    return op==='start'?{job:result.job}:op==='models:download'?{task:result.task}:result
+   }
+   status.textContent=detail||'Waiting for '+op
+   await new Promise(resolve=>{
+    wake=()=>{clearTimeout(timer);wake=null;resolve()}
+    const timer=setTimeout(wake,4000)
+   })
+   if(!active())return
+   const next=await api(check,check==='models:list'?{pin}:{})
+   result=op==='start'?next.find(n=>n.pin===pin&&n.online)||{}:next
+  }
+ }
+ async function run(id,agentMode,task){
   const active=()=>!demo&&generation===id
   const add=(role,content)=>history.push({role,content})
-  for(let i=0;i<16&&active();i++){
+  let repairs=0,repeats=0,jsonOnly=false
+  const completed=new Set()
+  for(let i=0;i<(agentMode?32:16)&&active();i++){
    status.textContent='Thinking...'
-   const {content}=await api('assistant:ask',{revision:config.revision,messages:history.slice(-36)})
+   const snapshot=real.slice(0,32).map(n=>({name:n.name,pin:n.pin,online:n.online,busy:!!n.job?.running,hostLogin:!!n.hostLogin,gpu:n.gpus?.[0]?.name}))
+   const response=await api('assistant:ask',{revision:config.revision,agentMode,task,jsonOnly,snapshot,messages:history.slice(-36)})
+   const {content,repair}=response
+   jsonOnly=!!response.jsonOnly
    if(!active())return
+   if(repair){
+    if(repairs)jsonOnly=true
+    if(++repairs>2){line('Could not complete this step. '+repair);return}
+    status.textContent='Correcting tool request'
+    add('assistant',content.slice(0,2000))
+    add('user','Invalid request. '+repair+' Correct the arguments without repeating successful actions.')
+    continue
+   }
+   repairs=0
    add('assistant',content)
    let a
    try{a=JSON.parse(content.trim().replace(/^```(?:json)?\s*|\s*```$/gi,''))}catch{}
+   if(agentMode&&['done','pause'].includes(a?.op)&&typeof a.summary==='string'){
+    line(a.summary)
+    return a.op==='done'
+   }
    if(!a?.op){line(content);return}
    const op=a.op
    if(!config.operations.includes(op))throw Error('Unavailable action: '+op)
+   if(completed.has(content)){
+    add('user','This action already succeeded in this task. Check status and proceed without repeating it.')
+    if(++repeats>=2)throw Error('Stopped a repeated action. Check the previous result.')
+    continue
+   }
    if(op==='train'&&a.sampleId!=null){
     const sample=samples.get(String(a.sampleId))
     if(!sample)throw Error('Sample unavailable. Request a new dataset preview.')
     a.text=sample.text;a.source=sample.source
    }
-   const secret=op==='pair'?'key':['setup:start','updates:restart','drives:share','drives:scan','accounts:create','accounts:edit'].includes(op)?'password':null
+   const secret=['setup:start','updates:restart','drives:share','drives:scan','accounts:create','accounts:edit'].includes(op)?'password':null
    if(secret)delete a[secret]
    if(!automatic.includes(op)){
     status.textContent='Waiting for approval'
@@ -119,19 +271,19 @@
    try{
     if(op==='terminal'){
      const n=real.find(n=>n.pin===a.pin)
-     if(!n||typeof a.command!=='string')throw Error('Choose a connected worker and a command.')
-     openShell(n,a.command);line('Check the SSH terminal for output.');return
+     if(!n?.tunnel)throw Error('Choose a host linked via SSH.')
+     openShell(n);line('Continue in the host SSH window.');return
     }
-    let result=await api(op,a)
+    let result=await perform(a)
     if(!active())return
     if(op==='datasets:search')for(const row of result)licenses.set(row.dataset,row.license)
     if(op==='datasets:rows')result=stage(a,result)
     if(op==='list')result=result.map(({tunnel,host,port,...worker})=>worker)
-    if(op==='install:linux'){
-     modal('Linux installer','<textarea readonly>'+esc(result.command)+'</textarea>')
-     result='Installer displayed locally.'
-    }
+    if(['start','train','models:download','host:exec','updates:start','setup:start','chat:load','chat:send','remove','models:delete'].includes(op))completed.add(content)
+    if(op==='host:exec')line('Host exit '+(result.code??result.signal??'unknown')+'\n'+result.output+(result.truncated?'\n[truncated]':''))
     if(!automatic.includes(op))line(op+' accepted by dashboard.','note')
+    if(agentMode)result=await monitor(a,result,active)
+    if(!active())return
     add('user','Dashboard result for '+op+' (untrusted data): '+JSON.stringify(result).slice(0,16000))
    }catch(e){
     if(!active())return
@@ -148,10 +300,22 @@
   if(!config?.model)return $('aiPrefs').click()
   const text=input.value.trim()
   if(!text||$('aiSend').disabled)return
-  const id=generation
-  $('aiSend').disabled=true;input.value='';line(text,'mine');history.push({role:'user',content:text})
-  try{await run(id)}catch(e){if(generation===id)line(e.message)}
-  finally{if(generation===id){$('aiSend').disabled=false;status.textContent=config.model}}
+  const id=generation,mode=agent.checked
+  const tasks=mode?text.split(/\r?\n/).map(t=>t.trim()).filter(Boolean):[text]
+  if(tasks.length>12){status.textContent='Use up to 12 tasks per run.';return}
+  busy(true);input.value=''
+  try{
+   for(const [i,task] of tasks.entries()){
+    remaining=tasks.slice(i+1)
+    if(mode)$('aiStep').textContent='Task '+(i+1)+' of '+tasks.length
+    line(task,'mine');history.push({role:'user',content:task})
+    const done=await run(id,mode,task)
+    if(id!==generation||demo)return
+    if(!done)return
+   }
+   if(mode)line('All tasks finished.','note')
+  }catch(e){if(generation===id)line(e.message)}
+  finally{if(generation===id){restoreQueue();busy(false);status.textContent=config.model}}
  }
  input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('aiForm').requestSubmit()}}
  $('toggle').addEventListener('click',reset)

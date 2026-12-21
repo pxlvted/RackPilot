@@ -3,14 +3,14 @@ const {read,save}=require('./common')
 const groups={
  logs:['Read job logs','logs'],
  jobs:['Run and stop jobs (arbitrary commands)','start','stop'],
- terminal:['Open SSH shells (full worker access)'],
+ hostssh:['Host SSH (full access as the linked login)','host:exec','host:credential'],
  train:['View, start and cancel training','progress','train','cancel','hub'],
  chat:['Read and use shared chat','chat:state','chat:send','chat:stop','chat:clear'],
  host:['Load and unload chat models','chat:load','chat:unload','chat:adapters','hub'],
  models:['Browse model libraries','models:list','models:settings'],
  manage:['Download, delete and configure models','models:download','models:delete','models:configure','hub'],
  storage:['Configure storage and attach drives','storage','drives:scan','drives:share'],
- nodes:['Add, provision and remove workers','pair','remove','install:linux','setup:inspect','setup:start','setup:status'],
+ nodes:['Add, provision and remove workers','remove','setup:inspect','setup:start','setup:status'],
  updates:['Update and restart workers','updates:start','updates:status','updates:restart']
 }
 const labels=Object.fromEntries(Object.entries(groups).map(([k,v])=>[k,v[0]]))
@@ -88,12 +88,14 @@ function dispatch(req,res,a,api){
  }
  if(op==='auth:logout'){revoke(s.id);setCookie(res,'');return {}}
  if(op==='auth:me')return {...profile(s.user),labels,dependencies}
- if(['assistant:settings','assistant:save','assistant:ask'].includes(op)||can(s,'train')&&['datasets:search','datasets:splits','datasets:rows'].includes(op)){
+ const modelInspection=op==='hub:inspect'&&['train','host','manage'].some(k=>can(s,k))
+ const datasetRead=can(s,'train')&&['datasets:search','datasets:splits','datasets:rows','datasets:columns'].includes(op)
+ if(modelInspection||datasetRead||['assistant:settings','assistant:save','assistant:ask'].includes(op)){
   const operations=['list','inventory',...Object.keys(groups).filter(k=>can(s,k)).flatMap(k=>groups[k].slice(1))]
   if(can(s,'train'))operations.push('datasets:search','datasets:splits','datasets:rows')
-  if(can(s,'terminal'))operations.push('terminal')
+  if(can(s,'hostssh'))operations.push('terminal')
   if(s.user.admin)operations.push('accounts:list','accounts:create','accounts:edit')
-  return require('./assistant')(s.user,a,[...new Set(operations)])
+  return require('./assistant')(s.user,a,[...new Set(operations)].filter(op=>op!=='host:credential'))
  }
  if(s.user.admin){
   if(op==='accounts:list')return users.map(profile)

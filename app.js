@@ -43,14 +43,14 @@ function card(n,i){
    ${icon(jobs?'activity':terminal?'square-terminal':'box')}
    <div><h3>${esc(jobs?n.job.name:n.name)}</h3><div class="line">${esc(jobs?n.name+' · '+(run?'Running':n.online?'Exit '+(n.job.exit??'unknown'):'Offline'):n.host+' · '+(g?.name||'CPU'))}</div></div>
    <span class="status ${s}">${s}</span>
-   <button data-action="${action}" ${n.online?'':'disabled'}>${jobs?'View logs':terminal?'Open SSH':'Manage models'}</button>
-   <button data-action="more" aria-label="Node details" title="Node details">${icon('ellipsis')}</button></article>`
+   <button data-action="${action}" ${terminal||n.online?'':'disabled'}>${jobs?'View logs':terminal?(n.hostLogin||demo?'Open SSH':'Save login'):'Manage models'}</button>
+   ${terminal&&n.hostLogin?'<button data-action="password" title="Change SSH password" aria-label="Change SSH password">'+icon('key-round')+'</button>':'<button data-action="more" aria-label="Node details" title="Node details">'+icon('ellipsis')+'</button>'}</article>`
  }
  return `<article data-id="${esc(n.pin)}"><div class="row">${picker(n,i)}<span class="status ${s}">${s}</span></div>
  <div class="machine">${tower(color)}<div><h3>${esc(n.name)}</h3><div class="line">${esc(n.online?(g?(n.gpus.length>1?n.gpus.length+' × ':'')+g.name:'CPU only')+' · '+Math.round(n.total/gb)+' GB RAM':'Connection unavailable')}</div><div class="ip">${esc(n.host)}</div></div></div>
  ${metric('GPU',color)}${metric('CPU','#82bafa')}${metric('RAM','#b9a2ff')}
  <div class="job">${icon(run?'activity':'minus')}${esc(run?n.job.name:n.online?n.job?'Last exit · '+n.job.exit:'Ready for work':'Offline')}</div>
- <div class="row"><button data-action="${run?'logs':'start'}" ${!n.online?'disabled':''}>${icon(run?'scroll-text':'play')}${run?'View logs':'Run job'}</button><button title="Models" aria-label="Models" data-action="models">${icon('box')}</button><button title="SSH terminal" data-action="ssh" ${!n.online?'disabled':''}>${icon('square-terminal')}</button><button title="Server overview and storage" data-action="more">${icon('ellipsis')}</button></div></article>`
+ <div class="row"><button data-action="${run?'logs':'start'}" ${!n.online?'disabled':''}>${icon(run?'scroll-text':'play')}${run?'View logs':'Run job'}</button><button title="Models" aria-label="Models" data-action="models">${icon('box')}</button><button title="SSH terminal" data-action="ssh" ${!n.tunnel&&!demo?'disabled':''}>${icon('square-terminal')}</button><button title="Server overview and storage" data-action="more">${icon('ellipsis')}</button></div></article>`
 }
 function render(record=false){ team();showChat()
  const all=demo?samples:real,on=all.filter(n=>n.online),jobs=on.filter(n=>n.job?.running),gpu=on.flatMap(n=>n.gpus||[]).filter(g=>Number.isFinite(g.busy))
@@ -66,7 +66,7 @@ function render(record=false){ team();showChat()
  $('intro').textContent={
   Cluster:'',Workloads:'See the latest job on each node and open its logs.',
   Models:'Choose a node to browse downloads or configure shared model storage.',
-  Terminal:'Choose an online node to open a secure shell.',
+  Terminal:'Open a host shell using the saved SSH login, even when the worker is offline.',
   Chat:demo?'Chat requires live nodes. Exit demo to use your own cluster.':'Host a model and chat with it across your selected nodes.'
  }[page]
  $('stats').hidden=page!=='Cluster'||!all.length
@@ -82,10 +82,10 @@ function render(record=false){ team();showChat()
  $('filter').lastElementChild.hidden=page==='Terminal'
  $('search').setAttribute('aria-label',page==='Workloads'?'Search jobs and nodes':'Search nodes and GPUs')
  $('search').placeholder=page==='Workloads'?'Find job or node…':'Find node or GPU…'
- const list=all.filter(n=>(page!=='Workloads'||n.job)&&(page!=='Terminal'||n.online)&&
+ const list=all.filter(n=>(page!=='Workloads'||n.job)&&(page!=='Terminal'||demo||n.tunnel)&&
   [n.name,n.host,...(n.gpus||[]).map(g=>g.name),page==='Workloads'?n.job.name:''].join(' ').toLowerCase().includes(query)&&
   (!$('filter').selectedIndex||state(n)===$('filter').value))
- $('section').textContent=(page==='Workloads'?'Recent jobs':page==='Terminal'?'Online nodes':'Nodes')+' ('+list.length+')'
+ $('section').textContent=(page==='Workloads'?'Recent jobs':page==='Terminal'?'SSH hosts':'Nodes')+' ('+list.length+')'
  const grid=$('grid')
  grid.hidden=page==='Chat'
  document.querySelector('main>.toolbar').hidden=page==='Chat'||!all.length
@@ -93,8 +93,8 @@ function render(record=false){ team();showChat()
  if(!list.length){
   icons()
   const pair=!all.length&&can('nodes')
-  const title=!all.length?(pair?'Connect your first computer':'No nodes connected'):filtered?'No results':page==='Workloads'?'No jobs yet':'No online nodes'
-  const hint=pair?'Install via SSH or paste a pairing key from an existing worker.':filtered?'Clear the filters to see all available results.':page==='Workloads'?'Start a job from the Cluster page.':'Check the connection to your workers.'
+  const title=!all.length?(pair?'Connect your first computer':'No nodes connected'):filtered?'No results':page==='Workloads'?'No jobs yet':'No SSH hosts'
+  const hint=pair?'Link a Linux server over SSH.':filtered?'Clear the filters to see all available results.':page==='Workloads'?'Start a job from the Cluster page.':'Use Add node to link a server over SSH.'
   grid.innerHTML=`<div class="empty">${tower('#b3f674')}<h2>${title}</h2><p>${hint}</p>${pair?'<button class="primary" data-action="pair">Add node</button>':''}</div>`
   return
  }
@@ -191,6 +191,7 @@ $('grid').onclick=e=>{
  if(!n)return
  const pin=n.pin
  if(op==='models')return showOverview(n,openLogs,'models')
+ if(op==='password')return saveHostLogin(n)
  if(op==='ssh')return openShell(n)
  if(op==='start'){modal('Run job · '+n.name,`<p>${demo?'Demo only. Commands are simulated.':'Runs as the agent user in its working directory. Use absolute paths for your training script and environment.'}</p><label>Preset <select id="preset"><option>Python training</option><option>PyTorch GPU check</option><option>Ollama server</option><option>Custom command</option></select></label><p></p><label>Job name<input id="name" required value="Model training"></label><label>Command<textarea required id="cmd">python -u train.py --epochs 10</textarea></label>`,'Start job',async()=>{
  const name=$('name').value,command=$('cmd').value
@@ -219,44 +220,10 @@ async function tick(){await refresh();setTimeout(tick,6000)}setTimeout(tick,6000
 
 
 
-async function addNode(){
- modal('Add node',`
- <button type="button" id="sshSetup" class="primary">Install and link via SSH</button><p>Use a Linux server login or follow the manual steps below.</p>
- <div class="installBox">
-  <b>1 · Install the Linux worker</b>
-  <p>Ubuntu, Debian, Linux Mint or Alpine · x86-64 and ARM64</p>
-  <button type="button" class="primary" id="copyInstall" disabled>${icon('copy')} Copy install command</button>
-  <p id="installNote" role="status">Paste once in a terminal with sudo, doas or root access. The command includes the worker and never expires.</p>
-  <textarea id="installCmd" aria-label="Linux install command" readonly hidden spellcheck="false"></textarea>
-  <details><summary>What gets installed?</summary>
-  <p>The installer downloads Node.js, Python, PyTorch and AI dependencies from public sources. Allow several GB. Ubuntu, Debian and Mint use systemd. Alpine uses Docker and OpenRC, with SSH and jobs inside the container. Install GPU drivers first.</p>
-  <p>The manual command works offline from this dashboard and needs direct access to TCP 7822. Choose Install and link via SSH above to use only your SSH port.</p></details>
- </div>
- <b>2 · Connect the server</b>
- <p>Paste the printed key within 15 minutes. Only pair trusted computers. They may receive active training data or chat content.</p>
- <label>Pairing key<input id="key" type="password" autocomplete="off" required placeholder="Address:port/fingerprint/code"></label>`,
- 'Connect node',async()=>{await api('pair',{key:$('key').value});switchMode(false)})
- $('sshSetup').onclick=sshSetup
- const copy=$('copyInstall'),note=$('installNote'),cmd=$('installCmd')
- try{
-  const {command}=await api('install:linux')
-  cmd.value=command
-  cmd.onclick=()=>cmd.select()
-  copy.disabled=false
-  copy.onclick=async()=>{
-   try{
-    await navigator.clipboard.writeText(command)
-    note.textContent='Copied. Paste the whole block once, then press Enter. The dashboard can be offline during setup.'
-    copy.textContent='Copy again'
-   }catch{
-    cmd.hidden=false;cmd.focus();cmd.select()
-    note.textContent='Copy the selected block with Ctrl+C or ⌘C, then paste it once on the server.'
-   }
-  }
- }catch(e){note.textContent='Could not prepare the installer. '+e.message}
+function addNode(){
+ modal('Install and link via SSH','','Install and link')
+ sshSetup()
 }
-
-
 function sshSetup(){
  const root=$('body')
  root.innerHTML='<p>Ubuntu, Debian, Mint or Alpine. Setup downloads several GB and enables a boot service. Use root, sudo with the same password, or passwordless doas. Management uses your SSH port. Setup adds a restricted key to this login for the local worker only. Keep public key login enabled.</p>'+
@@ -266,7 +233,7 @@ function sshSetup(){
  '<label>Password<input id="sshPass" required type="password" autocomplete="off"></label>'+
  '<label><input id="sshReinstall" type="checkbox" style="display:inline;width:auto"> Reinstall and relink an existing worker</label>'+
  '<p>Only for servers you administer. This stops the worker and replaces its previous dashboard access. Existing files stay in place.</p>'+
- '<p id="sshProgress" role="status" style="overflow-wrap:anywhere">Credentials are used for this setup only.</p><section id="sshOutput" hidden><b>Installation log (UTC)</b><pre id="sshLog" tabindex="0" aria-label="Installation log"></pre></section>'
+ '<p id="sshProgress" role="status" style="overflow-wrap:anywhere">After linking, the controller encrypts and saves this password for host SSH. Anyone granted Host SSH can use this login.</p><section id="sshOutput" hidden><b>Installation log (UTC)</b><pre id="sshLog" tabindex="0" aria-label="Installation log"></pre></section>'
  $('modalTitle').textContent='Install and link via SSH'
  const note=$('sshProgress'),pass=$('sshPass'),submit=$('submit')
  $('sshReinstall').onchange=()=>submit.textContent=$('sshReinstall').checked?'Reinstall and relink':'Install and link'
@@ -339,12 +306,22 @@ function sshSetup(){
  }).catch(e=>{if(visible()){note.textContent=e.message;lock(false)}})
 }
 
-function openShell(n,command){
+function saveHostLogin(n){
+ if(demo||!n.tunnel)return
+ modal('Host SSH login','<p>'+esc(n.tunnel.username)+'@'+esc(n.host)+':'+esc(n.port)+'</p><p>Verify and save the encrypted password for this pinned host. Host SSH users can use this login.</p><label>Password<input type="password" id="hostPass" autocomplete="new-password" required></label>','Verify and save',async()=>{
+  const field=$('hostPass')
+  try{await api('host:credential',{pin:n.pin,password:field.value})}finally{field.value=''}
+ })
+ const field=$('hostPass')
+ dialog.addEventListener('close',()=>{field.value=''},{once:true})
+}
+function openShell(n){
  const pin=n.pin
  if(demo)return modal('SSH terminal','<p>SSH requires a connected computer. Exit demo and add a node to open a real shell.</p>')
- dialog.classList.add('wide');modal('SSH · '+n.name,'<div id="shell"></div>')
+ if(!n.tunnel)throw Error('Relink via SSH first.')
+ if(!n.hostLogin)return saveHostLogin(n)
+ dialog.classList.add('wide');modal('Host SSH · '+n.name,'<div id="shell"></div>')
  term=new Terminal({cols:100,rows:28,fontSize:14,cursorBlink:true,convertEol:true});term.open($('shell'));term.focus()
  const w=socket=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ssh/'+pin),t=term;w.binaryType='arraybuffer'
- if(command)w.onopen=()=>{if(!demo&&dialog.open&&socket===w)w.send(command+'\r')}
- w.onmessage=e=>t.write(new Uint8Array(e.data));t.onData(d=>{if(w.readyState===1)w.send(d)});w.onclose=()=>{if(dialog.open&&t===term)t.writeln('\r\nDisconnected')};return
+ w.onmessage=e=>t.write(new Uint8Array(e.data));t.onData(d=>{if(w.readyState===1)w.send(d)});w.onclose=e=>{if(dialog.open&&t===term)t.writeln('\r\n'+(e.reason||'Disconnected'))};return
  }

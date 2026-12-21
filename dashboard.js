@@ -1,7 +1,7 @@
 const {Client}=require('ssh2'),{keys,read,save,hash}=require('./common'),fs=require('fs'),http=require('http'),{WebSocketServer}=require('ws')
 const key=keys('controller'),nodes=read('nodes',[]),port=Number(process.env.PORT||3080),addr='127.0.0.1:'+port,origin='http://'+addr
 const tunnelKey=keys('ssh-tunnel')
-async function connect(n,password){
+async function connect(n){
  const outer=n.tunnel?await require('./ssh-tunnel').open(n,tunnelKey.private):null
  return new Promise((resolve,reject)=>{
  const c=new Client()
@@ -10,11 +10,11 @@ async function connect(n,password){
   outer.stream.on('error',()=>c.end())
  }
  c.on('error',e=>{outer?.client.end();reject(e)}).once('ready',()=>resolve(c)).on('close',()=>reject(Error('Disconnected')))
- c.connect({sock:outer?.stream,host:n.host,port:n.port,hostVerifier:b=>hash(b)===n.pin,readyTimeout:30000,keepaliveInterval:10000,...password?{username:key.public,password}:{username:'pilot',privateKey:key.private}})
+ c.connect({sock:outer?.stream,host:n.host,port:n.port,hostVerifier:b=>hash(b)===n.pin,readyTimeout:30000,keepaliveInterval:10000,username:'pilot',privateKey:key.private})
  })
 }
-async function run(n,a,password){
- const c=await connect(n,password)
+async function run(n,a){
+ const c=await connect(n)
  try{return await new Promise((resolve,reject)=>{
  const timer=setTimeout(()=>reject(Error('Request timed out')),['models:list','models:delete','models:download','inventory','storage','volumes','start'].includes(a.op)?30000:8000)
  c.once('close',()=>{clearTimeout(timer);reject(Error('Offline'))})
@@ -24,14 +24,16 @@ async function run(n,a,password){
  })
  })}finally{c.end()}
 }
-const linuxCommand=require('./linux-command').command
+const hostSSH=require('./host-ssh')
 let training,chat
-const updates=require('./updates')(nodes,run,connect,n=>active?.readyState===1&&active.workerPin===n.pin)
+const hostCommands=new Set()
+const updates=require('./updates')(nodes,run,connect,n=>hostCommands.has(n.pin)||active?.readyState===1&&active.workerPin===n.pin)
 async function register(n,password){
- const r=await run(n,{op:'status'},password)
+ const r=await run(n,{op:'status'})
  if(!r.name||r.error)throw Error('Worker identity check failed')
  require('./pool').invalidate(n.pin)
  n.name=r.name
+ await hostSSH.remember(n,password)
  const i=nodes.findIndex(x=>x.pin===n.pin)
  if(i<0)nodes.push(n);else nodes[i]=n
  save('nodes',nodes)
@@ -46,7 +48,7 @@ async function hostDrive(n,a){
  if(attach)sharing=true
  try{
   if(attach){
-   if(updates.status().active||(await provision({op:'setup:status'})).active||
+   if(hostCommands.has(n.pin)||updates.status().active||(await provision({op:'setup:status'})).active||
      (await training({op:'progress'})).active||(await chat({op:'chat:state'})).status!=='Unloaded'||
      (await run(n,{op:'status'})).job?.running||active?.workerPin===n.pin&&active.readyState===1)
     throw Error('Finish jobs, updates, installations and terminal sessions before sharing a drive.')
@@ -70,7 +72,7 @@ async function api(a){
  if(a.op==='updates:restart')return updates.restart(a.pin,a.password)
  if(a.op==='updates:start')return updates.start()
  if(a.op==='update')throw Error('Use the worker update panel')
- if(a.op==='install:linux')return {command:linuxCommand()}
+ if(a.op==='pair')throw Error('Use SSH setup to link servers.')
  if(a.op?.startsWith('install:'))throw Error('Reload Rackpilot to use the standalone installer.')
  if(a.op?.startsWith('chat:'))return chat(a)
  if(a.op?.startsWith('pool:'))throw Error('Storage is managed on each worker')
@@ -84,16 +86,22 @@ async function api(a){
   return (await resp.json()).map(m=>m.id)
  }
  if(['progress','cancel','train'].includes(a.op))return training(a)
- if(a.op==='list')return Promise.all(nodes.map(async n=>{try{return {...n,...await run(n,{op:'status'}),online:true}}catch{return {...n,online:false}}}))
- if(a.op==='pair'){
- const m=/^(\[[^\]]+\]|[\w.-]+):(\d{1,5})\/([\w-]{43})\/([\w-]{22})$/.exec(a.key.trim())
- if(!m)throw Error('Paste the full key printed by the agent')
- const host=m[1].startsWith('[')?m[1].slice(1,-1):m[1]
- if(m[1]!==host&&!require('node:net').isIPv6(host))throw Error('Invalid IPv6 address')
- const n={host,port:+m[2],pin:m[3]}
- return register(n,m[4])
- }
+ if(a.op==='list')return Promise.all(nodes.map(async n=>{try{return {...n,...await run(n,{op:'status'}),hostLogin:hostSSH.exists(n),online:true}}catch{return {...n,hostLogin:hostSSH.exists(n),online:false}}}))
+
  const n=nodes.find(x=>x.pin===a.pin);if(!n)throw Error('Unknown node')
+ if(a.op==='host:credential'){
+  if(typeof a.password!=='string')throw Error('Enter the SSH password.')
+  const c=await hostSSH.open(n,a.password)
+  c.end()
+  if(!nodes.includes(n))throw Error('Server changed')
+  await hostSSH.remember(n,a.password,()=>nodes.includes(n))
+  return {}
+ }
+ if(a.op==='host:exec'){
+  if(sharing||updates.locked(n.pin)||hostCommands.has(n.pin))throw Error('Host busy')
+  hostCommands.add(n.pin)
+  try{return await hostSSH.execute(n,a.command)}finally{hostCommands.delete(n.pin)}
+ }
  const library=require('./model-store')
  if(a.op==='models:settings')return library.settings(nodes,n.pin)
  if(a.op==='models:configure')return library.configure(nodes,n,a)
@@ -113,7 +121,7 @@ async function api(a){
  }
  if(a.op==='drives:scan'||a.op==='drives:share')return hostDrive(n,a)
  if(['models:delete','models:download','remove','start','stop'].includes(a.op)&&updates.locked(n.pin))throw Error('Worker update in progress')
- if(a.op==='remove'){nodes.splice(nodes.indexOf(n),1);save('nodes',nodes);return {}}
+ if(a.op==='remove'){hostSSH.forget(n);if(active?.workerPin===n.pin)active.terminate();nodes.splice(nodes.indexOf(n),1);save('nodes',nodes);return {}}
  if(a.op==='storage'){const result=await run(n,a);require('./pool').invalidate(n.pin);return result}
  return run(n,a)
 }
@@ -139,18 +147,19 @@ const server=http.createServer(async(req,res)=>{
  res.end(fs.readFileSync(files[req.url]))
 })
 let active
-const wss=new WebSocketServer({server,verifyClient:({origin:o,req})=>{const s=accounts.session(req);return !!s&&accounts.can(s,'terminal')&&o===origin&&req.headers.host===addr}})
+const wss=new WebSocketServer({server,verifyClient:({origin:o,req})=>{const s=accounts.session(req);return !!s&&accounts.can(s,'hostssh')&&o===origin&&req.headers.host===addr}})
 wss.on('connection',async(ws,req)=>{
  const n=nodes.find(x=>'/ssh/'+x.pin===req.url);if(!n)return ws.close()
  if(sharing||updates.locked(n.pin))return ws.close(1013,'Worker update in progress')
  active?.terminate();accounts.session(req).socket=ws;active=ws;ws.workerPin=n.pin
- try{const c=await connect(n);if(ws.readyState!==1)return c.end()
+ try{const c=await hostSSH.open(n);if(ws.readyState!==1)return c.end()
  ws.on('close',()=>c.end());c.on('close',()=>ws.close())
  c.shell({term:'xterm-256color',cols:100,rows:28},(err,s)=>{
  if(err)return ws.close()
  s.on('data',b=>ws.send(b)).on('close',()=>ws.close()).on('error',()=>ws.close())
+ s.stderr.on('data',b=>ws.send(b))
  ws.on('message',b=>s.write(b))
- })}catch{ws.close()}
+ })}catch(e){ws.close(1011,e.message.slice(0,110))}
 })
 server.on('error',e=>{if(e.code==='EADDRINUSE')process.exit(98);throw e})
 wss.on('error',e=>{if(e.code==='EADDRINUSE')process.exit(98);throw e})

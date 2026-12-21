@@ -8,13 +8,18 @@ async function test(){
  const key=require('node:crypto').randomUUID()
  const replies=[{op:'list'},{op:'datasets:search',query:'stars'},{op:'datasets:splits',dataset:'test/stars'},
   {op:'datasets:rows',dataset:'test/stars',config:'default',split:'train',fields:['text']},
-  {op:'train',sampleId:'1',pins:['fixture'],steps:2,repo:'test/tiny'},'Training started',{op:'updates:start'}]
+  {op:'train',name:'Stars',sampleId:'1',pins:['fixture'],steps:2,repo:'test/tiny'},'Training started',{op:'updates:start'}]
  const requests=[]
  const mock=require('node:http').createServer(async(req,res)=>{
   let body=''
   for await(const chunk of req)body+=chunk
   requests.push({auth:req.headers.authorization,url:req.url,...JSON.parse(body)})
   const reply=replies.shift()
+  if(reply==='reject-tools'){res.writeHead(400);res.end();return}
+  if(reply?.native){
+   res.end(JSON.stringify({choices:[{message:{content:null,tool_calls:[{type:'function',function:{name:reply.native,arguments:JSON.stringify(reply.args||{})}}]}}]}))
+   return
+  }
   res.end(JSON.stringify({choices:[{message:{content:typeof reply==='string'?reply:JSON.stringify(reply)}}]}))
  })
  mock.listen(0,'127.0.0.1')
@@ -52,9 +57,15 @@ async function test(){
   assert.equal(requests.length,0)
   await page.click('#aiClose')
   await page.click('#toggle')
+  let training=false,finished=false
   const actions=[],text='Stars shine through nuclear fusion in their cores. '.repeat(4)
   await page.route('**/api',route=>{
    const a=route.request().postDataJSON()
+   if(a.op==='progress'&&training)return route.fulfill({json:{id:'run',active:!finished,status:finished?'Completed':'Training'}})
+   if(a.op==='train'&&a.name==='Agent test'){
+    training=true
+    return route.fulfill({json:{id:'run',active:true,status:'Training'}})
+   }
    if(a.op==='datasets:rows')return route.fulfill({json:[{text}]})
    if(a.op.startsWith('datasets:'))return route.fulfill({json:[]})
    if(['train','updates:start'].includes(a.op)){actions.push(a);return route.fulfill({json:{active:true}})}
@@ -75,6 +86,57 @@ async function test(){
   assert.equal(actions.length,1)
   assert.equal(requests.length,7)
   assert(requests.every(r=>r.model==='test'&&r.auth==='Bearer '+key&&r.url==='/v1/chat/completions'))
+  await page.check('#aiAgent')
+  replies.push({op:'train',name:'Agent test',pins:['fixture'],steps:2,text},
+   {op:'done',summary:'Finished training'},{op:'list'},{op:'done',summary:'Checked workers'})
+  await page.fill('#aiInput','Train a model\nCheck workers')
+  await page.click('#aiSend')
+  await page.click('#aiReview button:text("Approve")')
+  await page.waitForSelector('#aiStatus:text("Training")')
+  assert.equal(requests.length,8)
+  finished=true
+  await page.waitForSelector('#aiFeed :text("All tasks finished.")',{timeout:12000})
+  assert.equal(requests.length,11)
+  assert(requests[8].messages.some(m=>m.content?.includes('Completed')))
+  assert(requests[9].messages.at(-1).content.includes('Check workers'))
+  replies.push({op:'updates:start'})
+  await page.fill('#aiInput','Update workers\nSummarize')
+  await page.click('#aiSend')
+  await page.waitForSelector('#aiReview')
+  await page.click('#aiStop')
+  assert.equal(await page.isVisible('#aiReview'),false)
+  assert.equal(actions.length,1)
+  assert.equal(requests.length,12)
+  assert.equal(await page.inputValue('#aiInput'),'Summarize')
+  replies.push({op:'pause',summary:'Which worker?'})
+  await page.fill('#aiInput','Inspect the worker\nReport memory')
+  await page.click('#aiSend')
+  await page.waitForSelector('#aiFeed :text("Which worker?")')
+  assert.equal(await page.inputValue('#aiInput'),'Report memory')
+  assert.equal(requests.length,13)
+  assert(!limited.operations.includes('host:exec'))
+  assert(!c.operations.includes('pair'))
+  assert((await post(page,'pair')).error)
+  await page.click('#aiTools')
+  await page.fill('#aiFilter','host:exec')
+  await page.waitForSelector('#aiGuide button:text("host:exec")')
+  await page.click('#close')
+  replies.push({native:'cluster_find'},{native:'cluster_capacity'},{native:'done',args:{summary:'Capacity checked'}})
+  await page.fill('#aiInput','Check worker capacity')
+  await page.click('#aiSend')
+  await page.waitForSelector('#aiFeed :text("Capacity checked")')
+  assert(requests[13].tools.some(t=>t.function.name==='host_exec'))
+  assert(requests[14].messages.some(m=>m.content?.includes('Missing query')))
+  assert(requests[15].messages.some(m=>m.role==='tool'&&m.content.includes('cluster:capacity')))
+  replies.push('reject-tools',{op:'done',summary:'Fallback works'})
+  await page.fill('#aiInput','Check compatibility')
+  await page.click('#aiSend')
+  await page.waitForSelector('#aiFeed :text("Fallback works")')
+  assert(!requests.at(-1).tools)
+  await page.click('#aiClose')
+  await page.click('#add')
+  await page.waitForSelector('#sshHost')
+  assert.equal(await page.locator('#key').count(),0)
   assert.deepEqual(errors,[])
   console.log('Assistant tests passed')
  }finally{

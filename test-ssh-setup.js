@@ -59,7 +59,7 @@ server.listen(0,'127.0.0.1',async()=>{
   const original=require('ssh2').Client.prototype.connect
   require('ssh2').Client.prototype.connect=function(options){return original.call(this,{...options,host})}
   let paired
-  const handle=setup([],publicKey,publicKey,async key=>{paired=key})
+  const handle=setup([],publicKey,publicKey,async (key,secret)=>{assert(secret===password);paired=key})
   let state=await handle({...creds,host:'203.0.113.22',op:'setup:start'})
   for(let i=0;i<100&&state.active;i++){
    await new Promise(r=>setTimeout(r,100))

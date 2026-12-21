@@ -8,10 +8,17 @@ const key=utils.parseKey(tunnel.public)
 const server=new Server({hostKeys:[host.private]},c=>{
  c.on('error',()=>{})
  c.on('authentication',a=>{
+  if(a.method==='password'&&a.username==='tester'&&a.password===password)return a.accept()
   if(a.method==='publickey'&&key.getPublicSSH().equals(a.key.data)&&(!a.signature||key.verify(a.blob,a.signature)))return a.accept()
-  a.reject(['publickey'])
+  a.reject(['publickey','password'])
  })
- c.on('ready',()=>c.on('session',accept=>accept().on('exec',(accept,reject,info)=>{
+ c.on('ready',()=>c.on('session',accept=>accept().on('pty',ok=>ok()).on('shell',ok=>{
+  const stream=ok();stream.write('host-terminal')
+  stream.on('error',()=>{})
+ }).on('exec',(accept,reject,info)=>{
+  if(info.command==='hostname'){
+   const stream=accept();stream.write('fixture-host');stream.exit(0);stream.end();return
+  }
   assert.equal(info.command,'rackpilot-worker')
   const s=accept(),tcp=net.connect(18871,'127.0.0.1')
   s.on('error',()=>tcp.destroy()).on('close',()=>tcp.destroy())
@@ -46,8 +53,29 @@ async function test(){
  for(let i=0;i<2;i++){
   await start('dashboard',{PORT:'13871'})
   assert.deepEqual(await api(i?'auth:login':'auth:setup',{name:'owner',password}),{})
-  assert.equal((await api('list'))[0].online,true)
-  assert((await api('inventory',{pin})).drives.length)
+  assert((await api('pair')).error)
+  if(!i)assert.deepEqual(await api('host:credential',{pin,password}),{})
+  const list=await api('list')
+  assert(list[0].online&&list[0].hostLogin)
+  assert(!JSON.stringify(list).includes(password))
+  assert(!JSON.stringify(require('./common').read(require('fs').readdirSync(process.env.RACK_HOME).find(f=>f.startsWith('host-')&&f.endsWith('.json')))).includes(password))
+  assert.equal((await api('host:exec',{pin,command:'hostname'})).output,'fixture-host')
+  const ws=new (require('ws'))(url.replace('http','ws')+'/ssh/'+pin,{origin:url,headers:{cookie}})
+  const [data]=await require('node:events').once(ws,'message')
+  assert.equal(data.toString(),'host-terminal')
+  ws.close()
+  const inventory=await api('inventory',{pin})
+  assert(inventory.drives.length&&inventory.storage.locations.models)
+  assert((await api('pool:status')).error)
+  assert((await api('storage',{pin,storage:{locations:{}}})).error)
+  if(!i){
+   assert((await api('start',{pin,command:'echo JOB_OK'})).job.running)
+   await new Promise(resolve=>setTimeout(resolve,800))
+   assert.match((await api('logs',{pin})).log,/JOB_OK/)
+  }else{
+   assert.deepEqual(await api('remove',{pin}),{})
+   assert(!require('./host-ssh').exists(n))
+  }
   const child=children.at(-1)
   await new Promise(resolve=>{child.once('exit',resolve);child.kill()})
  }
