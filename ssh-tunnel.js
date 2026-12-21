@@ -45,7 +45,7 @@ function open(n,privateKey){
    resolve({client,stream})
   }))
   client.connect({host:n.host,port:n.port,username:n.tunnel.username,privateKey,readyTimeout:30000,
-   keepaliveInterval:10000,hostVerifier:b=>'SHA256:'+crypto.createHash('sha256').update(b).digest('base64').replace(/=+$/,'')===n.tunnel.expected})
+   keepaliveInterval:10000,keepaliveCountMax:12,hostVerifier:b=>'SHA256:'+crypto.createHash('sha256').update(b).digest('base64').replace(/=+$/,'')===n.tunnel.expected})
  })
 }
 module.exports={open,authorize}

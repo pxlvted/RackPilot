@@ -10,13 +10,13 @@ async function connect(n){
   outer.stream.on('error',()=>c.end())
  }
  c.on('error',e=>{outer?.client.end();reject(e)}).once('ready',()=>resolve(c)).on('close',()=>reject(Error('Disconnected')))
- c.connect({sock:outer?.stream,host:n.host,port:n.port,hostVerifier:b=>hash(b)===n.pin,readyTimeout:30000,keepaliveInterval:10000,username:'pilot',privateKey:key.private})
+ c.connect({sock:outer?.stream,host:n.host,port:n.port,hostVerifier:b=>hash(b)===n.pin,readyTimeout:30000,keepaliveInterval:10000,keepaliveCountMax:12,username:'pilot',privateKey:key.private})
  })
 }
 async function run(n,a){
  const c=await connect(n)
  try{return await new Promise((resolve,reject)=>{
- const timer=setTimeout(()=>reject(Error('Request timed out')),['models:list','models:delete','models:download','inventory','storage','volumes','start'].includes(a.op)?30000:8000)
+ const timer=setTimeout(()=>reject(Error('Request timed out')),['status','logs','stop','models:list','models:delete','models:download','inventory','storage','volumes','start'].includes(a.op)?30000:8000)
  c.once('close',()=>{clearTimeout(timer);reject(Error('Offline'))})
  c.exec(JSON.stringify(a),(err,s)=>{
  if(err)return reject(err)
@@ -24,6 +24,7 @@ async function run(n,a){
  })
  })}finally{c.end()}
 }
+const workerStatus=require('./worker-status')(n=>run(n,{op:'status'}))
 const hostSSH=require('./host-ssh')
 let training,chat
 const hostCommands=new Set()
@@ -86,7 +87,7 @@ async function api(a){
   return (await resp.json()).map(m=>m.id)
  }
  if(['progress','cancel','train'].includes(a.op))return training(a)
- if(a.op==='list')return Promise.all(nodes.map(async n=>{try{return {...n,...await run(n,{op:'status'}),hostLogin:hostSSH.exists(n),online:true}}catch{return {...n,hostLogin:hostSSH.exists(n),online:false}}}))
+ if(a.op==='list')return Promise.all(nodes.map(async n=>({...n,...await workerStatus.list(n),hostLogin:hostSSH.exists(n)})))
 
  if(a.op==='host:targets')return nodes.filter(n=>n.tunnel).map(n=>({
   name:n.name,pin:n.pin,host:n.host,port:n.port,username:n.tunnel.username,expected:n.tunnel.expected,
@@ -131,7 +132,9 @@ async function api(a){
  if(['models:delete','models:download','remove','start','stop'].includes(a.op)&&updates.locked(n.pin))throw Error('Worker update in progress')
  if(a.op==='remove'){hostSSH.forget(n);if(active?.workerPin===n.pin)active.terminate();nodes.splice(nodes.indexOf(n),1);save('nodes',nodes);return {}}
  if(a.op==='storage'){const result=await run(n,a);require('./pool').invalidate(n.pin);return result}
- return run(n,a)
+ const result=await run(n,a)
+ if(['start','stop','logs'].includes(a.op))workerStatus.remember(n,result)
+ return result
 }
 const accounts=require('./accounts')
 const files={'/assistant-ui.js':'assistant-ui.js','/assistant.css':'assistant.css','/access.js':'access.js','/models-ui.js':'models-ui.js','/models.css':'models.css','/update-ui.js':'update-ui.js','/update.css':'update.css','/storage-ui.js':'storage-ui.js','/overview-ui.js':'overview-ui.js','/storage.css':'storage.css','/overview.css':'overview.css','/chat-ui.js':'chat-ui.js','/shared-ui.js':'shared-ui.js','/':'index.html','/app.js':'app.js','/style.css':'style.css','/icons.js':'node_modules/lucide/dist/umd/lucide.min.js','/term.js':'node_modules/@xterm/xterm/lib/xterm.js','/term.css':'node_modules/@xterm/xterm/css/xterm.css'}

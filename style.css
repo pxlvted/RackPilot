@@ -152,3 +152,4 @@ body:has(dialog[open]){overflow:hidden}
  .heading>.row{flex-wrap:wrap}
  #team button{padding:10px 7px}
 }
+.status.delayed{color:#ffce80;background:#392e20}

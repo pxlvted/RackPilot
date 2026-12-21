@@ -35,6 +35,7 @@ function readings(el,n){
  })
 }
 function card(n,i){
+ const badge=n.checking?'<span class="status Offline">Connecting</span>':n.delayed?`<span class="status delayed" title="Last report ${esc(new Date(n.lastSeen).toLocaleTimeString())} &middot; Retrying connection">${state(n)} &middot; Delayed</span>`:`<span class="status ${state(n)}">${state(n)}</span>`
  const s=state(n),run=s==='Running',g=n.gpus?.[0],color=run?'#b3f674':n.online?'#7dd3fc':'#697575'
  if(page!=='Cluster'){
   const jobs=page==='Workloads',terminal=page==='Terminal'
@@ -42,14 +43,14 @@ function card(n,i){
   return `<article class="compact" data-id="${esc(n.pin)}">
    ${icon(jobs?'activity':terminal?'square-terminal':'box')}
    <div><h3>${esc(jobs?n.job.name:n.name)}</h3><div class="line">${esc(jobs?n.name+' · '+(run?'Running':n.online?'Exit '+(n.job.exit??'unknown'):'Offline'):n.host+' · '+(g?.name||'CPU'))}</div></div>
-   <span class="status ${s}">${s}</span>
+   ${badge}
    <button data-action="${action}" ${terminal||n.online?'':'disabled'}>${jobs?'View logs':terminal?(n.hostLogin||demo?'Open SSH':'Save login'):'Manage models'}</button>
    ${terminal&&n.hostLogin?'<button data-action="password" title="Change SSH password" aria-label="Change SSH password">'+icon('key-round')+'</button>':'<button data-action="more" aria-label="Node details" title="Node details">'+icon('ellipsis')+'</button>'}</article>`
  }
- return `<article data-id="${esc(n.pin)}"><div class="row">${picker(n,i)}<span class="status ${s}">${s}</span></div>
- <div class="machine">${tower(color)}<div><h3>${esc(n.name)}</h3><div class="line">${esc(n.online?(g?(n.gpus.length>1?n.gpus.length+' × ':'')+g.name:'CPU only')+' · '+Math.round(n.total/gb)+' GB RAM':'Connection unavailable')}</div><div class="ip">${esc(n.host)}</div></div></div>
+ return `<article data-id="${esc(n.pin)}"><div class="row">${picker(n,i)}${badge}</div>
+ <div class="machine">${tower(color)}<div><h3>${esc(n.name)}</h3><div class="line">${esc(n.online?(g?(n.gpus.length>1?n.gpus.length+' × ':'')+g.name:'CPU only')+' · '+Math.round(n.total/gb)+' GB RAM':n.checking?'Waiting for first report':'Connection unavailable')}</div><div class="ip">${esc(n.host)}</div></div></div>
  ${metric('GPU',color)}${metric('CPU','#82bafa')}${metric('RAM','#b9a2ff')}
- <div class="job">${icon(run?'activity':'minus')}${esc(run?n.job.name:n.online?n.job?'Last exit · '+n.job.exit:'Ready for work':'Offline')}</div>
+ <div class="job">${icon(run?'activity':'minus')}${esc(run?n.job.name:n.online?n.job?'Last exit · '+n.job.exit:n.delayed?'Waiting for status':'Ready for work':n.checking?'Connecting':'Offline')}</div>
  <div class="row"><button data-action="${run?'logs':'start'}" ${!n.online?'disabled':''}>${icon(run?'scroll-text':'play')}${run?'View logs':'Run job'}</button><button title="Models" aria-label="Models" data-action="models">${icon('box')}</button><button title="SSH terminal" data-action="ssh" ${!n.tunnel&&!demo?'disabled':''}>${icon('square-terminal')}</button><button title="Server overview and storage" data-action="more">${icon('ellipsis')}</button></div></article>`
 }
 function render(record=false){ team();showChat()
