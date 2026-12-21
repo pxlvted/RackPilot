@@ -1,8 +1,8 @@
 # Rackpilot
 
-Use Node.js 24 or newer on the controller for built-in SQLite. On this Windows computer double-click Start-Dashboard.cmd, or run npm start in this directory and open http://127.0.0.1:3080. If installing from source first run npm ci --ignore-scripts. Keep the controller console open. The controller listens on loopback. On this PC, the default profile on port 3080 also starts an HTTP gateway for Wi-Fi on 192.168.10.0/24. Only clients on that subnet can connect. Set RACK_NETWORK=0 before launch for local access only.
+Use Node.js 24 or newer. Run `npm install` once and `npm start` to launch the dashboard. Keep the console open. Complete setup at http://127.0.0.1:3080. The default profile automatically prints HTTP links for private Wi-Fi and Ethernet interfaces and Tailscale on port 3080. LAN clients must be on the corresponding subnet. Tailscale clients must use their Tailscale IPv4 address. Set RACK_NETWORK=0 for local access only.
 
-Complete initial setup locally. Rackpilot prints HTTP addresses at startup and does not manage TLS certificates. Restart after interface changes. Network selection is in dashboard-network.js. HTTP carries passwords, cookies and terminal traffic in cleartext. Keep port 3080 private and restrict inbound traffic to Caddy where possible.
+Rackpilot prints HTTP addresses at startup and does not manage TLS certificates. Restart after interface changes. Network selection is in dashboard-network.js. HTTP carries passwords, cookies and terminal traffic in cleartext. Keep port 3080 private and restrict inbound traffic to Caddy where possible.
 
 For HTTPS through Caddy, replace rack.example.com and 192.168.10.176 with your hostname and the printed LAN IP. The proxy must send the upstream Host and translate only the expected browser Origin for API and WebSocket requests. Keep Caddy on the allowed subnet.
 
