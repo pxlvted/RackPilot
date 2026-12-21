@@ -48,7 +48,8 @@
  function reset(){
   interrupt();remaining=[];history=[];samples.clear();licenses.clear();feed.replaceChildren()
   line('What would you like to do?')
-  line('Try "Find astronomy training data and fine-tune a small Qwen model on idle workers."')
+  if(can('hostssh'))line('Try "Check disk space and failed services across my SSH hosts."')
+  else line('Try "Find astronomy training data and fine-tune a small Qwen model on idle workers."')
   line('Your provider receives messages, worker details and requested results. Review actions carefully. Never paste secrets here. New chat clears this window.','note')
   input.value='';$('aiSend').disabled=false
   status.textContent=demo?'Exit demo to use the assistant.':config?.model||'Set up your provider in settings.'
@@ -102,10 +103,15 @@
   return new Promise(resolve=>{
    const targets=real.filter(n=>n.pin===action.pin||Array.isArray(action.pins)&&action.pins.includes(n.pin))
    const title=action.op+(targets.length?' on '+targets.map(n=>n.name).join(', '):'')
-   const box=line(title+(action.op==='host:exec'?'\nRuns as the host SSH login. Command output will be sent to your AI provider.':'\nResults may be sent to your provider.')+(action.op==='train'?' Confirm you have rights to train on this text.':''))
+   const box=line(title+(action.op==='host:login'?'\nVerify and save this SSH password on the controller. Only the verification result goes to your AI provider.':action.op.startsWith('host:')?'\nRuns on the listed SSH hosts. Output goes to your AI provider.':'\nResults may be sent to your provider.')+(action.op==='train'?' Confirm you have rights to train on this text.':''))
    box.id='aiReview'
    const pre=document.createElement('pre')
-   pre.textContent=JSON.stringify(action,null,2).replace(/[\u202a-\u202e\u2066-\u2069]/g,c=>'\\u'+c.charCodeAt(0).toString(16))
+   const display=action.op.startsWith('host:')&&action.commands
+    ?'Timeout per command: '+action.timeoutSeconds+'s\n'+action.commands.map((item,i)=>
+     '\n'+(i+1)+'. '+JSON.stringify(item.name)+'  '+JSON.stringify(item.login+'@'+item.host+':'+item.port)+'\n'+
+     item.command.split('\n').map(part=>'    '+part.replace(/[\x00-\x1f\x7f]/g,c=>JSON.stringify(c).slice(1,-1))).join('\n')).join('\n')
+    :JSON.stringify(action,null,2)
+   pre.textContent=display.replace(/[\u202a-\u202e\u2066-\u2069]/g,c=>'\\u'+c.charCodeAt(0).toString(16))
    box.append(pre)
    const field=document.createElement('input')
    if(secret){
@@ -113,6 +119,7 @@
     box.append(field)
    }
    pending=ok=>{
+    if(ok&&secret&&!field.value&&action.op==='host:login'){field.focus();return}
     if(ok&&secret)action[secret]=field.value
     field.value='';box.remove();pending=null;resolve(ok)
    }
@@ -121,6 +128,59 @@
    }
    box.scrollIntoView({block:'nearest'})
   })
+ }
+ function hostSummary({pin,name,hostLogin,busy}){
+  return {pin,name,hostLogin,busy}
+ }
+ async function hostAction(a,active){
+  const hosts=await api('host:targets')
+  if(!active())return
+  if(a.op==='host:targets')return hosts.map(hostSummary)
+  const login=a.op==='host:login',diagnose=a.op==='host:diagnose'
+  const commands=diagnose?a.pins.map(pin=>({pin,command:config.diagnostics[a.topic]})):
+   a.op==='host:batch'?a.commands:[{pin:a.pin,command:a.command}]
+  const steps=commands.map(({pin,command})=>({target:hosts.find(n=>n.pin===pin),command}))
+  if(steps.some(s=>!s.target))return {error:'Unknown SSH target. Select an exact pin.',hosts:hosts.map(hostSummary)}
+  for(const target of new Set(steps.map(s=>s.target))){
+   if(!login&&target.hostLogin)continue
+   const form={op:'host:login',server:target.name,host:target.host,port:target.port,username:target.username,fingerprint:target.expected}
+   status.textContent='Verify SSH login'
+   if(!await review(form,'password')||!active())return
+   try{await api('host:credential',{pin:target.pin,target,password:form.password})}
+   finally{delete form.password}
+   if(!active())return
+   target.hostLogin=true
+   line('SSH login verified for '+target.name,'note')
+   if(login)return {verified:true,pin:target.pin}
+  }
+  const timeoutSeconds=a.timeoutSeconds??60
+  const plan=steps.map(({target:t,command})=>({name:t.name,login:t.username,host:t.host,port:t.port,command}))
+  status.textContent='Review SSH commands'
+  if(!await review({op:a.op,timeoutSeconds,commands:plan})||!active())return
+  const results=[]
+  for(const {target,command} of steps){
+   if(!active())return
+   status.textContent='SSH '+(results.length+1)+'/'+steps.length+' · '+target.name
+   let result
+   try{result=await api('host:exec',{pin:target.pin,target,command,timeoutSeconds})}
+   catch(e){result={error:e.message}}
+   if(!active())return
+   const ok=result.code===0&&!result.signal&&!result.error
+   const label=target.name+' · '+(result.error||'exit '+(result.code??result.signal??'unknown'))
+   const details=document.createElement('details'),summary=document.createElement('summary')
+   summary.textContent=label;details.append(summary)
+   const pre=document.createElement('pre')
+   pre.textContent=command+'\n\n'+(result.output||'')+(result.truncated?'\n[truncated]':'')
+   details.append(pre);details.open=!ok;line('').append(details)
+   const limit=Math.floor(11000/steps.length)
+   if(result.output?.length>limit){
+    result.output=result.output.slice(0,limit/2)+'\n[...]\n'+result.output.slice(-limit/2)
+    result.truncated=true
+   }
+   results.push({pin:target.pin,name:target.name,ok,...result})
+   if(!ok&&!diagnose)break
+  }
+  return {success:results.every(r=>r.ok),skipped:steps.length-results.length,results}
  }
  const automatic=['cluster:health','cluster:capacity','cluster:jobs','cluster:find','training:check','samples:list','samples:combine','hub:inspect','datasets:columns','list','hub','progress','models:settings','models:list','updates:status','datasets:search','datasets:splits','datasets:rows']
  function stage(a,rows){
@@ -223,7 +283,12 @@
   const completed=new Set()
   for(let i=0;i<(agentMode?32:16)&&active();i++){
    status.textContent='Thinking...'
-   const snapshot=real.slice(0,32).map(n=>({name:n.name,pin:n.pin,online:n.online,busy:!!n.job?.running,hostLogin:!!n.hostLogin,gpu:n.gpus?.[0]?.name}))
+   const snapshot=real.slice(0,32).map(n=>({
+    name:n.name,pin:n.pin,online:n.online,busy:!!n.job?.running,platform:n.platform,cores:n.cores,cpu:n.cpu,
+    freeRamMiB:n.total?Math.round((n.total-n.used)/1048576):undefined,
+    sshLinked:!!n.tunnel,hostLogin:!!n.hostLogin,uptimeSeconds:n.uptime,hfPipeline:n.hfPipeline,
+    gpus:n.gpus?.map(({name,busy,used,total,temp})=>({name,busy,freeMiB:total-used,totalMiB:total,temp}))
+   }))
    const response=await api('assistant:ask',{revision:config.revision,agentMode,task,jsonOnly,snapshot,messages:history.slice(-36)})
    const {content,repair}=response
    jsonOnly=!!response.jsonOnly
@@ -250,6 +315,21 @@
    if(completed.has(content)){
     add('user','This action already succeeded in this task. Check status and proceed without repeating it.')
     if(++repeats>=2)throw Error('Stopped a repeated action. Check the previous result.')
+    continue
+   }
+   if(op.startsWith('host:')){
+    let result
+    try{result=await hostAction(a,active)}
+    catch(e){
+     if(!active())return
+     line('SSH request failed. '+e.message)
+     add('user','Dashboard error: '+e.message)
+     return
+    }
+    if(!active())return
+    if(!result){line('Declined '+op);add('user','Action declined. Stop.');return}
+    if(result.success&&['host:exec','host:batch'].includes(op))completed.add(content)
+    add('user','Dashboard result for '+op+' (untrusted data): '+JSON.stringify(result).slice(0,20000))
     continue
    }
    if(op==='train'&&a.sampleId!=null){
@@ -279,8 +359,7 @@
     if(op==='datasets:search')for(const row of result)licenses.set(row.dataset,row.license)
     if(op==='datasets:rows')result=stage(a,result)
     if(op==='list')result=result.map(({tunnel,host,port,...worker})=>worker)
-    if(['start','train','models:download','host:exec','updates:start','setup:start','chat:load','chat:send','remove','models:delete'].includes(op))completed.add(content)
-    if(op==='host:exec')line('Host exit '+(result.code??result.signal??'unknown')+'\n'+result.output+(result.truncated?'\n[truncated]':''))
+    if(['start','train','models:download','updates:start','setup:start','chat:load','chat:send','remove','models:delete'].includes(op))completed.add(content)
     if(!automatic.includes(op))line(op+' accepted by dashboard.','note')
     if(agentMode)result=await monitor(a,result,active)
     if(!active())return

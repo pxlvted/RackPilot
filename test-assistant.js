@@ -133,6 +133,45 @@ async function test(){
   await page.click('#aiSend')
   await page.waitForSelector('#aiFeed :text("Fallback works")')
   assert(!requests.at(-1).tools)
+  assert(!limited.operations.some(op=>op.startsWith('host:')))
+  assert.equal((await post(viewer,'host:targets')).error,'Permission denied')
+  const hosts=['blue','green'].map((pin,i)=>({pin,name:pin,username:'tester',host:'192.0.2.'+(i+1),port:22,expected:'test',hostLogin:i===0}))
+  const ssh=[]
+  await page.route('**/api',route=>{
+   const a=route.request().postDataJSON()
+   if(a.op==='host:targets')return route.fulfill({json:hosts})
+   if(a.op==='host:credential'){
+    assert(a.password===key&&a.pin==='green')
+    hosts[1].hostLogin=true
+    return route.fulfill({json:{}})
+   }
+   if(a.op==='host:exec'){
+    ssh.push(a)
+    return route.fulfill({json:{code:a.command==='false'?1:0,output:'result-'+a.pin}})
+   }
+   return route.fallback()
+  })
+  replies.push({native:'host_diagnose',args:{pins:['blue','green'],topic:'system'}},{native:'done',args:{summary:'Checked both hosts'}})
+  await page.fill('#aiInput','Check both operating systems')
+  await page.click('#aiSend')
+  await page.fill('#aiReview input',key)
+  await page.click('#aiReview button:text("Approve")')
+  await page.waitForSelector('#aiReview pre:text("uname")')
+  assert.equal(ssh.length,0)
+  await page.click('#aiReview button:text("Approve")')
+  await page.waitForSelector('#aiFeed :text("Checked both hosts")')
+  assert.deepEqual(ssh.map(a=>a.pin),['blue','green'])
+  assert(requests.at(-1).messages.some(m=>m.role==='tool'&&m.content.includes('result-green')))
+  assert(!requests.some(r=>JSON.stringify(r.messages).includes(key)))
+  const commands=[{pin:'green',command:'false'},{pin:'blue',command:'hostname'}]
+  replies.push({native:'host_batch',args:{commands,timeoutSeconds:150}},{native:'pause',args:{summary:'One command skipped'}})
+  await page.fill('#aiInput','Test ordered commands')
+  await page.click('#aiSend')
+  await page.click('#aiReview button:text("Approve")')
+  await page.waitForSelector('#aiFeed :text("One command skipped")')
+  assert.equal(ssh.length,3)
+  assert.equal(ssh[2].timeoutSeconds,150)
+  assert(requests.at(-1).messages.some(m=>m.role==='tool'&&m.content.includes('"skipped":1')))
   await page.click('#aiClose')
   await page.click('#add')
   await page.waitForSelector('#sshHost')

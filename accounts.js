@@ -3,7 +3,7 @@ const {read,save}=require('./common')
 const groups={
  logs:['Read job logs','logs'],
  jobs:['Run and stop jobs (arbitrary commands)','start','stop'],
- hostssh:['Host SSH (full access as the linked login)','host:exec','host:credential'],
+ hostssh:['Host SSH (full access as the linked login)','host:exec','host:credential','host:targets'],
  train:['View, start and cancel training','progress','train','cancel','hub'],
  chat:['Read and use shared chat','chat:state','chat:send','chat:stop','chat:clear'],
  host:['Load and unload chat models','chat:load','chat:unload','chat:adapters','hub'],

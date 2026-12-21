@@ -1,5 +1,14 @@
 // One permission-filtered catalog for native function calls and JSON-only providers.
 // A trailing ? marks an optional argument. Secrets are collected outside the model.
+const diagnostics={
+ system:'hostname; id; uname -srmo; cat /etc/os-release; uptime; for cmd in systemctl rc-service docker podman nvidia-smi apt-get apk dnf; do command -v "$cmd" || :; done',
+ resources:'uptime; free -m; ps -eo comm,pcpu,pmem --sort=-pcpu | head -16',
+ storage:'df -hP; df -iP; if command -v lsblk >/dev/null; then lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINT; fi',
+ gpu:'nvidia-smi --query-gpu=name,driver_version,temperature.gpu,utilization.gpu,memory.used,memory.total --format=csv',
+ services:'if command -v systemctl >/dev/null; then systemctl --failed --no-pager; systemctl list-units --type=service --state=running --no-pager --no-legend; else rc-status; fi',
+ containers:'if command -v docker >/dev/null; then docker ps -a --format "{{.Names}}  {{.Image}}  {{.Status}}"; docker stats --no-stream --format "{{.Name}}  {{.CPUPerc}}  {{.MemUsage}}"; else podman ps -a; fi',
+ worker:'if command -v systemctl >/dev/null; then systemctl show rackpilot-worker -p ActiveState -p SubState -p Result -p NRestarts -p MainPID; else docker inspect --format "{{.State.Status}} exit={{.State.ExitCode}} restarts={{.RestartCount}}" rackpilot-worker; fi'
+}
 const catalog={
  list:['Discover workers, exact pins, resource readings, host login availability and running jobs.'],
  'cluster:health':['Summarize online, offline, busy and low memory workers.'],
@@ -12,7 +21,11 @@ const catalog={
  start:['Launch a shell command in the worker service environment, possibly a container.','pin name command'],
  stop:['Stop the current worker job.','pin'],
  terminal:['Hand off to interactive HOST SSH and end automation. Output stays local.','pin'],
- 'host:exec':['Run a short noninteractive command on the actual SSH host as the linked login. Returns exit code and output. No passwords.','pin command'],
+ 'host:targets':['List SSH-linked hosts, pins and saved login availability independently of worker health.'],
+ 'host:login':['Verify and save or replace a pinned SSH login using a private input in chat. Never supply a password.','pin'],
+ 'host:diagnose':['Run a built-in diagnostic on selected SSH hosts. Topics: '+Object.keys(diagnostics).join(', ')+'.','pins topic'],
+ 'host:exec':['Run a command or multiline script on the SSH host as the linked login. Returns exit code and output. Default 60 seconds.','pin command timeoutSeconds?'],
+ 'host:batch':['Run up to 12 ordered SSH commands across servers with one review. Each commands entry is {pin,command}. Fresh shell per entry. Stops on first failure.','commands timeoutSeconds?'],
  progress:['Read training status, run id, step, loss and failure details.'],
  'training:check':['Check idle selected workers, GPU availability, HF support and training conflicts before train.','pins repo? allowCPU?'],
  train:['Start training. Include repo for HF LoRA. Omitting repo creates a new byte GRU. Supply exactly one of sampleId or text.','pins name steps repo? allowCPU? sampleId? text?'],
@@ -56,6 +69,10 @@ const catalog={
 const array={type:'array',items:{type:'string'}}
 const bool={type:'boolean'}
 const fields={
+ topic:{type:'string',enum:Object.keys(diagnostics)},
+ timeoutSeconds:{type:'integer',minimum:1,maximum:900},
+ command:{type:'string',minLength:1,maxLength:8000},
+ commands:{type:'array',minItems:1,maxItems:12,items:{type:'object',additionalProperties:false,required:['pin','command'],properties:{pin:{type:'string'},command:{type:'string',minLength:1,maxLength:8000}}}},
  pin:{type:'string',description:'Exact worker pin from list'},pins:array,rights:array,fields:array,sampleIds:array,
  allowCPU:bool,server:bool,keep:bool,mount:bool,reinstall:bool,disabled:bool,
  storage:{type:'object',required:['locations'],properties:{locations:{type:'object',additionalProperties:{type:'object',required:['drive','folder'],properties:{drive:{type:'string'},folder:{type:'string'}}}}}},
@@ -67,6 +84,7 @@ function operations(base){
  const extra=['cluster:health','cluster:capacity','cluster:jobs','cluster:find','disk:summary']
  if(base.includes('train'))extra.push('training:check','datasets:columns','samples:list','samples:combine')
  if(base.includes('hub'))extra.push('hub:inspect')
+ if(base.includes('host:exec'))extra.push('host:login','host:diagnose','host:batch')
  return [...new Set([...base,...extra])].filter(op=>Object.hasOwn(catalog,op))
 }
 function tools(ops){
@@ -89,10 +107,17 @@ function validate(action,ops){
   if(key==='op')continue
   if(!Object.hasOwn(properties,key))return 'Unexpected field '+key+' for '+action.op
   const f=properties[key]
+  if(key==='commands'){
+   if(!Array.isArray(value)||!value.length||value.length>12||value.some(x=>!x||typeof x.pin!=='string'||!x.pin||typeof x.command!=='string'||!x.command.trim()||x.command.length>8000||Object.keys(x).length!==2))return 'Use 1-12 commands with only pin and command in each.'
+   continue
+  }
+  if(f.enum&&!f.enum.includes(value))return 'Choose '+key+' from '+f.enum.join(', ')
   const valid=f.type==='array'?Array.isArray(value)&&value.every(v=>typeof v==='string'):
    f.type==='integer'?Number.isInteger(value):typeof value===f.type&&value!==null
   if(!valid||value<f.minimum||value>f.maximum)return 'Invalid '+key+' for '+action.op+' (expected '+f.type+')'
  }
  if(action.op==='train'&&!!action.sampleId===!!action.text)return 'Supply either sampleId or text for training.'
+ if(action.op==='host:diagnose'&&(!action.pins.length||action.pins.length>12||new Set(action.pins).size!==action.pins.length))return 'Select 1-12 distinct host pins.'
+ if(action.op==='host:exec'&&(!action.command.trim()||action.command.length>8000))return 'Use a command of 1-8000 characters.'
 }
-module.exports={catalog,operations,tools,validate}
+module.exports={catalog,operations,tools,validate,diagnostics}

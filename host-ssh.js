@@ -62,11 +62,13 @@ async function open(n,password){
  const {username,expected}=n.tunnel
  return login({host:n.host,port:n.port,username,expected,password})
 }
-async function execute(n,command){
+async function execute(n,command,timeoutSeconds=60,current=()=>true){
+ if(!Number.isInteger(timeoutSeconds)||timeoutSeconds<1||timeoutSeconds>900)throw Error('Choose a timeout of 1-900 seconds.')
  if(typeof command!=='string'||!command.trim()||command.length>8000||command.includes('\0'))throw Error('Invalid SSH command.')
  const c=await open(n)
  try{return await new Promise((resolve,reject)=>{
-  const timer=setTimeout(()=>reject(Error('SSH command timed out. Verify host state before retrying.')),60000)
+  if(!current())return reject(Error('SSH link changed before command execution.'))
+  const timer=setTimeout(()=>reject(Error('SSH command timed out. Verify host state before retrying.')),timeoutSeconds*1000)
   c.once('close',()=>{clearTimeout(timer);reject(Error('Host disconnected'))})
   c.exec(command,(err,s)=>{
    if(err)return reject(Error('SSH command refused'))

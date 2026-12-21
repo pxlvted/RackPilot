@@ -88,7 +88,15 @@ async function api(a){
  if(['progress','cancel','train'].includes(a.op))return training(a)
  if(a.op==='list')return Promise.all(nodes.map(async n=>{try{return {...n,...await run(n,{op:'status'}),hostLogin:hostSSH.exists(n),online:true}}catch{return {...n,hostLogin:hostSSH.exists(n),online:false}}}))
 
+ if(a.op==='host:targets')return nodes.filter(n=>n.tunnel).map(n=>({
+  name:n.name,pin:n.pin,host:n.host,port:n.port,username:n.tunnel.username,expected:n.tunnel.expected,
+  hostLogin:hostSSH.exists(n),busy:sharing||updates.locked(n.pin)||hostCommands.has(n.pin)
+ }))
  const n=nodes.find(x=>x.pin===a.pin);if(!n)throw Error('Unknown node')
+ if((a.op==='host:exec'||a.op==='host:credential')&&a.target){
+  const t=a.target
+  if(!n.tunnel||t.expected!==n.tunnel.expected||t.username!==n.tunnel.username||t.host!==n.host||t.port!==n.port)throw Error('SSH target changed. Review the new link first.')
+ }
  if(a.op==='host:credential'){
   if(typeof a.password!=='string')throw Error('Enter the SSH password.')
   const c=await hostSSH.open(n,a.password)
@@ -100,7 +108,7 @@ async function api(a){
  if(a.op==='host:exec'){
   if(sharing||updates.locked(n.pin)||hostCommands.has(n.pin))throw Error('Host busy')
   hostCommands.add(n.pin)
-  try{return await hostSSH.execute(n,a.command)}finally{hostCommands.delete(n.pin)}
+  try{return await hostSSH.execute(n,a.command,a.timeoutSeconds,()=>nodes.includes(n))}finally{hostCommands.delete(n.pin)}
  }
  const library=require('./model-store')
  if(a.op==='models:settings')return library.settings(nodes,n.pin)
