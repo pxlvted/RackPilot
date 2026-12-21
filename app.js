@@ -67,6 +67,7 @@ function render(record=false){ team();showChat()
   Cluster:'',Workloads:'See the latest job on each node and open its logs.',
   Models:'Choose a node to browse downloads or configure shared model storage.',
   Terminal:'Open a host shell using the saved SSH login, even when the worker is offline.',
+  Assistant:demo?'Exit demo to use the assistant.':'Tasks continue while you browse other dashboard tabs.',
   Chat:demo?'Chat requires live nodes. Exit demo to use your own cluster.':'Host a model and chat with it across your selected nodes.'
  }[page]
  $('stats').hidden=page!=='Cluster'||!all.length
@@ -87,9 +88,15 @@ function render(record=false){ team();showChat()
   (!$('filter').selectedIndex||state(n)===$('filter').value))
  $('section').textContent=(page==='Workloads'?'Recent jobs':page==='Terminal'?'SSH hosts':'Nodes')+' ('+list.length+')'
  const grid=$('grid')
- grid.hidden=page==='Chat'
- document.querySelector('main>.toolbar').hidden=page==='Chat'||!all.length
- if(page==='Chat')return
+ const assistant=page==='Assistant'
+ $('aiPanel').hidden=!assistant
+ if(assistant){
+  $('training').hidden=true
+  $('toggle').hidden=!demo
+ }
+ grid.hidden=page==='Chat'||assistant
+ document.querySelector('main>.toolbar').hidden=grid.hidden||!all.length
+ if(grid.hidden)return
  if(!list.length){
   icons()
   const pair=!all.length&&can('nodes')
@@ -130,8 +137,8 @@ function switchMode(d){ selected.clear()
  demo=d;localStorage.mode=d?'demo':'live';historyData=[];$('search').value='';$('filter').selectedIndex=0
  if(d)historyData=demoHistory()
  filters.clear()
- if(page!=='Chat'||d)navigate('Cluster',true)
- else visitChat()
+ if(page==='Chat'&&!d)visitChat()
+ else if(page!=='Assistant'||d)navigate('Cluster',true)
  render(true)
 }
 function modal(title,html,label,fn){
@@ -163,6 +170,7 @@ function navigate(name,push=false){
  }
  if(push&&location.hash!=='#'+page)history.pushState(null,'','#'+page)
  render()
+ if(page==='Assistant'&&previous!==page)$('aiPanel').dispatchEvent(new Event('show'))
  if(page==='Chat'&&!demo&&previous!==page)visitChat()
  window.scrollTo(0,0)
 }

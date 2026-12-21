@@ -1,19 +1,25 @@
 ;(()=>{
- document.body.insertAdjacentHTML('beforeend',`
- <button id="aiLaunch" class="primary">${icon('sparkles')} Assistant</button>
- <section id="aiPanel" aria-label="Rackpilot assistant" hidden>
-  <div class="row"><b>Rackpilot assistant</b><button id="aiNew">New chat</button><button id="aiPrefs" aria-label="Assistant settings">${icon('settings')}</button><button id="aiClose" aria-label="Close assistant">${icon('x')}</button></div>
-  <div class="row"><label><input type="checkbox" id="aiAgent" checked> Agent mode</label><label><input type="checkbox" id="aiAuto" checked> Auto-approve</label><button id="aiTools">Tools</button><button id="aiStop" hidden>Stop</button></div>
+ const panel=$('aiPanel'),tab=$('aiLaunch')
+ panel.innerHTML=`
+  <div class="row">
+   <div class="row"><label><input type="checkbox" id="aiAgent" checked> Agent mode</label><label><input type="checkbox" id="aiAuto" checked> Auto-approve</label></div>
+   <div class="row"><button id="aiTools">Tools</button><button id="aiNew">New chat</button><button id="aiPrefs" aria-label="Assistant settings">${icon('settings')}</button><button id="aiStop" hidden>Stop</button></div>
+  </div>
   <div id="aiFeed" role="log"></div>
   <form id="aiForm"><textarea id="aiInput" maxlength="16000" placeholder="Ask about your cluster..." aria-label="Message assistant"></textarea>
    <div class="row"><div><span id="aiStep"></span><span id="aiStatus"></span></div><button class="primary" id="aiSend">Send</button></div>
-  </form>
- </section>`)
+  </form>`
  icons()
  const feed=$('aiFeed'),input=$('aiInput'),status=$('aiStatus')
  const licenses=new Map()
  let history=[],samples=new Map(),generation=0,pending,config,wake,remaining=[],answer,taskNumber=0
  const agent=$('aiAgent'),auto=$('aiAuto')
+ function indicate(state){
+  const labels={running:'Working',waiting:'Needs your input',unread:'New response'}
+  tab.dataset.state=state
+  tab.title=labels[state]||'Assistant'
+  tab.setAttribute('aria-description',tab.title)
+ }
  const preference='rackpilot.reviewTools.'+account.name
  auto.checked=localStorage.getItem(preference)!=='manual'
  auto.onchange=()=>{
@@ -26,6 +32,7 @@
   if(agent.checked)line('Tasks run in order. Use Shift+Enter between tasks. Keep this tab open.','note')
  }
  function busy(value){
+  indicate(value?'running':panel.hidden&&agent.disabled?'unread':'')
   agent.disabled=value
   $('aiSend').disabled=value&&!agent.checked
   $('aiSend').textContent=value&&agent.checked?'Queue':'Send'
@@ -80,8 +87,11 @@
   }
   filter.oninput()
  }
- $('aiLaunch').onclick=async()=>{
-  $('aiPanel').hidden=false;$('aiLaunch').hidden=true;input.focus()
+ panel.addEventListener('show',async()=>{
+  if(tab.dataset.state==='unread')indicate('')
+  feed.scrollTop=feed.scrollHeight
+  if(pending)$('aiReview')?.scrollIntoView({block:'nearest'})
+  if(agent.disabled)return
   try{
    const next=await api('assistant:settings')
    const changed=config&&config.revision!==next.revision
@@ -89,8 +99,7 @@
    if(changed)reset()
    if(!agent.disabled)status.textContent=demo?'Exit demo to use the assistant.':config.model||'Set up your provider in settings.'
   }catch(e){line(e.message)}
- }
- $('aiClose').onclick=()=>{$('aiPanel').hidden=true;$('aiLaunch').hidden=false}
+ })
  $('userSettings').onclick=$('aiPrefs').onclick=async()=>{
   try{
    const c=await api('assistant:settings')
@@ -108,6 +117,7 @@
   }catch(e){alert(e.message)}
  }
  function review(action,secret){
+  indicate('waiting')
   return new Promise(resolve=>{
    const targets=real.filter(n=>n.pin===action.pin||Array.isArray(action.pins)&&action.pins.includes(n.pin))
    const title=action.op+(targets.length?' on '+targets.map(n=>n.name).join(', '):'')
@@ -129,7 +139,7 @@
    pending=ok=>{
     if(ok&&secret&&!field.value){field.focus();return}
     if(ok&&secret)action[secret]=field.value
-    field.value='';box.remove();pending=null;resolve(ok)
+    field.value='';box.remove();pending=null;indicate('running');resolve(ok)
    }
    for(const label of ['Approve','Decline']){
     const b=document.createElement('button');b.textContent=label;b.onclick=()=>pending(label==='Approve');box.append(b)
@@ -332,11 +342,13 @@
    notes=0
    if(agentMode&&op==='ask'){
     line(a.question)
+    indicate('waiting')
     status.textContent='Waiting for your reply'
     $('aiSend').textContent='Reply'
     const reply=await new Promise(resolve=>{answer=resolve;input.focus()})
     answer=null
     if(!active())return
+    indicate('running')
     $('aiSend').textContent='Queue'
     line(reply,'mine')
     add('user','Dashboard result for ask: User replied: '+reply)

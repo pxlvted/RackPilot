@@ -39,7 +39,7 @@ const fs=require('node:fs')
   await p.click('#resetFilters')
   for(const width of [1440,1024,912,768,390,320]){
    await p.setViewportSize({width,height:800})
-   for(const name of ['Cluster','Models','Workloads','Terminal','Chat']){
+   for(const name of ['Cluster','Models','Workloads','Terminal','Chat','Assistant']){
     await tab(name)
     await fit()
    }
@@ -61,7 +61,7 @@ const fs=require('node:fs')
   admin=false
   await p.goto('http://rackpilot.test/?viewer#Models')
   await p.waitForSelector('.machine')
-  assert.equal(await p.locator('nav button:visible').count(),2)
+  assert.equal(await p.locator('nav button:visible').count(),3)
   assert.deepEqual(errors,[])
   console.log('Navigation, layout, permissions and refresh passed')
  }finally{await browser.close()}
