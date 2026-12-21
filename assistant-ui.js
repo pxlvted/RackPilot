@@ -3,29 +3,37 @@
  <button id="aiLaunch" class="primary">${icon('sparkles')} Assistant</button>
  <section id="aiPanel" aria-label="Rackpilot assistant" hidden>
   <div class="row"><b>Rackpilot assistant</b><button id="aiNew">New chat</button><button id="aiPrefs" aria-label="Assistant settings">${icon('settings')}</button><button id="aiClose" aria-label="Close assistant">${icon('x')}</button></div>
-  <div class="row"><label><input type="checkbox" id="aiAgent"> Agent mode</label><button id="aiTools">Tools</button><span id="aiStep"></span><button id="aiStop" hidden>Stop</button></div>
+  <div class="row"><label><input type="checkbox" id="aiAgent" checked> Agent mode</label><label><input type="checkbox" id="aiAuto" checked> Auto-approve</label><button id="aiTools">Tools</button><button id="aiStop" hidden>Stop</button></div>
   <div id="aiFeed" role="log"></div>
   <form id="aiForm"><textarea id="aiInput" maxlength="16000" placeholder="Ask about your cluster..." aria-label="Message assistant"></textarea>
-   <div class="row"><span id="aiStatus"></span><button class="primary" id="aiSend">Send</button></div>
+   <div class="row"><div><span id="aiStep"></span><span id="aiStatus"></span></div><button class="primary" id="aiSend">Send</button></div>
   </form>
  </section>`)
  icons()
  const feed=$('aiFeed'),input=$('aiInput'),status=$('aiStatus')
  const licenses=new Map()
- let history=[],samples=new Map(),generation=0,pending,config,wake,remaining=[]
- const agent=$('aiAgent')
+ let history=[],samples=new Map(),generation=0,pending,config,wake,remaining=[],answer,taskNumber=0
+ const agent=$('aiAgent'),auto=$('aiAuto')
+ const preference='rackpilot.reviewTools.'+account.name
+ auto.checked=localStorage.getItem(preference)!=='manual'
+ auto.onchange=()=>{
+  localStorage.setItem(preference,auto.checked?'auto':'manual')
+  line(auto.checked?'Tools can now run automatically, including SSH commands and changes to servers.':'Review is on for changes and SSH commands.','note')
+ }
+ input.placeholder='Ask anything. Shift+Enter adds a task.'
  agent.onchange=()=>{
   input.placeholder=agent.checked?'One task per line. Shift+Enter adds a task.':'Ask about your cluster...'
-  $('aiSend').textContent=agent.checked?'Run tasks':'Send'
-  if(agent.checked)line('Tasks run in order. Use Shift+Enter between tasks. Keep this tab open. Changes still require approval.','note')
+  if(agent.checked)line('Tasks run in order. Use Shift+Enter between tasks. Keep this tab open.','note')
  }
  function busy(value){
-  $('aiSend').disabled=agent.disabled=value
+  agent.disabled=value
+  $('aiSend').disabled=value&&!agent.checked
+  $('aiSend').textContent=value&&agent.checked?'Queue':'Send'
   $('aiStop').hidden=!value
   $('aiStep').textContent=''
  }
  function interrupt(){
-  generation++;pending?.(false);wake?.();busy(false)
+  generation++;pending?.(false);answer?.(null);wake?.();busy(false)
  }
  function restoreQueue(){
   if(!remaining.length)return
@@ -50,7 +58,7 @@
   line('What would you like to do?')
   if(can('hostssh'))line('Try "Check disk space and failed services across my SSH hosts."')
   else line('Try "Find astronomy training data and fine-tune a small Qwen model on idle workers."')
-  line('Your provider receives messages, worker details and requested results. Review actions carefully. Never paste secrets here. New chat clears this window.','note')
+  line('Auto-approve lets tools run SSH commands and change servers without asking. Your provider receives messages, worker details and results. Never paste secrets into chat.','note')
   input.value='';$('aiSend').disabled=false
   status.textContent=demo?'Exit demo to use the assistant.':config?.model||'Set up your provider in settings.'
  }
@@ -79,7 +87,7 @@
    const changed=config&&config.revision!==next.revision
    config=next
    if(changed)reset()
-   if(!$('aiSend').disabled)status.textContent=demo?'Exit demo to use the assistant.':config.model||'Set up your provider in settings.'
+   if(!agent.disabled)status.textContent=demo?'Exit demo to use the assistant.':config.model||'Set up your provider in settings.'
   }catch(e){line(e.message)}
  }
  $('aiClose').onclick=()=>{$('aiPanel').hidden=true;$('aiLaunch').hidden=false}
@@ -119,7 +127,7 @@
     box.append(field)
    }
    pending=ok=>{
-    if(ok&&secret&&!field.value&&action.op==='host:login'){field.focus();return}
+    if(ok&&secret&&!field.value){field.focus();return}
     if(ok&&secret)action[secret]=field.value
     field.value='';box.remove();pending=null;resolve(ok)
    }
@@ -155,8 +163,10 @@
   }
   const timeoutSeconds=a.timeoutSeconds??60
   const plan=steps.map(({target:t,command})=>({name:t.name,login:t.username,host:t.host,port:t.port,command}))
-  status.textContent='Review SSH commands'
-  if(!await review({op:a.op,timeoutSeconds,commands:plan})||!active())return
+  if(!auto.checked){
+   status.textContent='Review SSH commands'
+   if(!await review({op:a.op,timeoutSeconds,commands:plan})||!active())return
+  }
   const results=[]
   for(const {target,command} of steps){
    if(!active())return
@@ -281,7 +291,8 @@
   const add=(role,content)=>history.push({role,content})
   let repairs=0,repeats=0,jsonOnly=false
   const completed=new Set()
-  for(let i=0;i<(agentMode?32:16)&&active();i++){
+  let notes=0,failures=0
+  for(let i=0;i<(agentMode?96:24)&&active();i++){
    status.textContent='Thinking...'
    const snapshot=real.slice(0,32).map(n=>({
     name:n.name,pin:n.pin,online:n.online,busy:!!n.job?.running,platform:n.platform,cores:n.cores,cpu:n.cpu,
@@ -289,7 +300,7 @@
     sshLinked:!!n.tunnel,hostLogin:!!n.hostLogin,uptimeSeconds:n.uptime,hfPipeline:n.hfPipeline,
     gpus:n.gpus?.map(({name,busy,used,total,temp})=>({name,busy,freeMiB:total-used,totalMiB:total,temp}))
    }))
-   const response=await api('assistant:ask',{revision:config.revision,agentMode,task,jsonOnly,snapshot,messages:history.slice(-36)})
+   const response=await api('assistant:ask',{revision:config.revision,agentMode,task,jsonOnly,snapshot,messages:history.slice(-48)})
    const {content,repair}=response
    jsonOnly=!!response.jsonOnly
    if(!active())return
@@ -302,6 +313,7 @@
     continue
    }
    repairs=0
+   if(response.message)line(response.message)
    add('assistant',content)
    let a
    try{a=JSON.parse(content.trim().replace(/^```(?:json)?\s*|\s*```$/gi,''))}catch{}
@@ -311,9 +323,28 @@
    }
    if(!a?.op){line(content);return}
    const op=a.op
+   if(agentMode&&op==='note'){
+    if(++notes>3)throw Error('The model sent repeated updates without taking action.')
+    line(a.summary.slice(0,500))
+    add('user','Dashboard result for note: Update displayed. Take the next action now.')
+    continue
+   }
+   notes=0
+   if(agentMode&&op==='ask'){
+    line(a.question)
+    status.textContent='Waiting for your reply'
+    $('aiSend').textContent='Reply'
+    const reply=await new Promise(resolve=>{answer=resolve;input.focus()})
+    answer=null
+    if(!active())return
+    $('aiSend').textContent='Queue'
+    line(reply,'mine')
+    add('user','Dashboard result for ask: User replied: '+reply)
+    continue
+   }
    if(!config.operations.includes(op))throw Error('Unavailable action: '+op)
    if(completed.has(content)){
-    add('user','This action already succeeded in this task. Check status and proceed without repeating it.')
+    add('user','This action was already submitted in this task. Check status and proceed without repeating it.')
     if(++repeats>=2)throw Error('Stopped a repeated action. Check the previous result.')
     continue
    }
@@ -337,10 +368,11 @@
     if(!sample)throw Error('Sample unavailable. Request a new dataset preview.')
     a.text=sample.text;a.source=sample.source
    }
-   const secret=['setup:start','updates:restart','drives:share','drives:scan','accounts:create','accounts:edit'].includes(op)?'password':null
+   const secret=['setup:start','updates:restart','drives:share','drives:scan','accounts:create'].includes(op)||op==='accounts:edit'&&a.changePassword?'password':null
+   if(op==='accounts:edit')delete a.changePassword
    if(secret)delete a[secret]
-   if(!automatic.includes(op)){
-    status.textContent='Waiting for approval'
+   if(secret||!auto.checked&&!automatic.includes(op)){
+    status.textContent=secret?'Password required':'Waiting for approval'
     if(!await review(a,secret)||!active()){
      if(active()){line('Declined '+op);add('user','Action declined. Stop.')}
      return
@@ -364,11 +396,13 @@
     if(agentMode)result=await monitor(a,result,active)
     if(!active())return
     add('user','Dashboard result for '+op+' (untrusted data): '+JSON.stringify(result).slice(0,16000))
+    failures=0
    }catch(e){
     if(!active())return
     line(op+' failed: '+e.message)
-    add('user','Dashboard error: '+e.message)
-    if(!automatic.includes(op))return
+    add('user','Dashboard error: '+e.message+'. Check state before any further changes.')
+    if(!automatic.includes(op))completed.add(content)
+    if(secret||!agentMode&&!automatic.includes(op)||++failures>=3)return
    }
   }
   if(active())line('Action limit reached. Send another message to continue.')
@@ -379,20 +413,30 @@
   if(!config?.model)return $('aiPrefs').click()
   const text=input.value.trim()
   if(!text||$('aiSend').disabled)return
+  if(answer){input.value='';answer(text);return}
   const id=generation,mode=agent.checked
   const tasks=mode?text.split(/\r?\n/).map(t=>t.trim()).filter(Boolean):[text]
-  if(tasks.length>12){status.textContent='Use up to 12 tasks per run.';return}
+  if(tasks.length+(agent.disabled?taskNumber+remaining.length:0)>100){status.textContent='Use up to 100 tasks per run.';return}
+  if(agent.disabled){
+   remaining.push(...tasks)
+   input.value=''
+   $('aiStep').textContent='Task '+taskNumber+' of '+(taskNumber+remaining.length)
+   line('Queued '+tasks.length+' more. '+remaining.length+' waiting.','note')
+   return
+  }
+  taskNumber=0;remaining=tasks
   busy(true);input.value=''
   try{
-   for(const [i,task] of tasks.entries()){
-    remaining=tasks.slice(i+1)
-    if(mode)$('aiStep').textContent='Task '+(i+1)+' of '+tasks.length
+   while(remaining.length){
+    const task=remaining.shift()
+    taskNumber++
+    if(mode)$('aiStep').textContent='Task '+taskNumber+' of '+(taskNumber+remaining.length)
     line(task,'mine');history.push({role:'user',content:task})
     const done=await run(id,mode,task)
     if(id!==generation||demo)return
     if(!done)return
    }
-   if(mode)line('All tasks finished.','note')
+   if(mode&&taskNumber>1)line('All tasks finished.','note')
   }catch(e){if(generation===id)line(e.message)}
   finally{if(generation===id){restoreQueue();busy(false);status.textContent=config.model}}
  }

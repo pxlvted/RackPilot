@@ -62,7 +62,9 @@ const catalog={
  'updates:restart':['Restart a staged Docker worker.','pin'],
  'accounts:list':['List dashboard users and permissions.'],
  'accounts:create':['Create user with specified rights.','name rights'],
- 'accounts:edit':['Update user. Preserve all intended permissions.','name rights disabled'],
+ 'accounts:edit':['Update user. Preserve intended permissions. Set changePassword only for a requested password reset.','name rights disabled changePassword?'],
+ 'ask':['Request missing non-secret information in chat, then continue the same task with the answer.','question'],
+ 'note':['Give one short progress update between actions and keep working. Prefer text alongside a tool call.','summary'],
  done:['Finish current task with verified results.','summary'],
  pause:['Stop and ask for missing information or report a blocker.','summary']
 }
@@ -74,7 +76,7 @@ const fields={
  command:{type:'string',minLength:1,maxLength:8000},
  commands:{type:'array',minItems:1,maxItems:12,items:{type:'object',additionalProperties:false,required:['pin','command'],properties:{pin:{type:'string'},command:{type:'string',minLength:1,maxLength:8000}}}},
  pin:{type:'string',description:'Exact worker pin from list'},pins:array,rights:array,fields:array,sampleIds:array,
- allowCPU:bool,server:bool,keep:bool,mount:bool,reinstall:bool,disabled:bool,
+ allowCPU:bool,server:bool,keep:bool,mount:bool,reinstall:bool,disabled:bool,changePassword:bool,
  storage:{type:'object',required:['locations'],properties:{locations:{type:'object',additionalProperties:{type:'object',required:['drive','folder'],properties:{drive:{type:'string'},folder:{type:'string'}}}}}},
  repo:{type:'string',description:'owner/model'},temperature:{type:'number',minimum:0,maximum:2}
 }
