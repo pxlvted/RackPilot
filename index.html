@@ -82,10 +82,17 @@
  <div id="chatSetup">
  <label>Model source<select id="chatAdapter">
 <option value="">Hugging Face base model</option></select></label>
+ <div id="chatInstalled" hidden>
+ <label>Installed model<select id="chatCached"></select></label>
+ <p id="chatCacheInfo" role="status"></p>
+ <button type="button" id="chatRescan">Refresh models</button>
+ </div>
+ <div id="chatOnline">
  <label>Model ID<div class="row">
 <input id="chatRepo" value="Qwen/Qwen2.5-0.5B-Instruct">
 <button id="chatLookup" type="button">Search</button></div></label>
  <select id="chatMatches" hidden aria-label="Search results"></select>
+ </div>
  <p>Use an instruction-tuned Llama, Mistral, Qwen2 or Qwen3 model with safetensors.</p>
  <b>Computers</b>
 <p>Layers are assigned automatically using free VRAM at launch, with space reserved for the chat cache.</p>

@@ -15,8 +15,51 @@ function populateNodes(){
  }
  const count=eligible.filter(n=>chatSelection.has(n.pin)).length
  $('host').textContent=count>1?'Load across computers':'Load model'
- $('host').disabled=count===0
+ const cached=$('chatAdapter').value==='installed'
+ if(cached&&cacheTargets!==JSON.stringify(chatPins()))scanChatModels()
+ $('host').disabled=count===0||(cached&&!$('chatCached').value)
 }
+function chatPins(){
+ return [...document.querySelectorAll('#chatNodes input:checked')].map(b=>b.value).sort()
+}
+let cacheTargets,cacheRequest=0
+async function scanChatModels(){
+ if(demo||!can('models')||!can('host'))return
+ const request=++cacheRequest,pins=chatPins(),list=$('chatCached'),info=$('chatCacheInfo')
+ cacheTargets=JSON.stringify(pins)
+ const previous=list.value
+ list.replaceChildren(new Option('Choose an installed model',''))
+ list.disabled=$('host').disabled=true
+ info.textContent='Checking installed models…'
+ try{
+  const pin=pins[0]||real[0]?.pin
+  if(!pin){info.textContent='Pair a computer to browse installed models.';return}
+  const store=await api('models:settings',{pin})
+  if(request!==cacheRequest||demo)return
+  if(!store.pin&&!pins.length){
+   info.textContent='Select computers below to see their installed models.'
+   return
+  }
+  const inventories=await Promise.all((store.pin?[store.pin]:pins).map(async pin=>{
+   const {rows}=await api('models:list',{pin})
+   if(!Array.isArray(rows))throw Error('Update the worker to list installed models.')
+   return new Set(rows.flatMap(m=>m.revisions.map(rev=>m.repo+'@'+rev)))
+  }))
+  if(request!==cacheRequest||demo)return
+  const keys=[...inventories[0]].filter(key=>inventories.every(set=>set.has(key))).sort()
+  for(const key of keys){
+   const [repo,rev]=key.split('@')
+   list.add(new Option(repo+' · '+rev.slice(0,12),key))
+  }
+  if(keys.includes(previous))list.value=previous
+  list.disabled=!keys.length
+  info.textContent=(store.pin?'Shared library on '+store.name:'Available on all selected computers')+
+   (keys.length?'':' · No runnable models found.')
+  populateNodes()
+ }catch(e){if(request===cacheRequest)info.textContent=e.message}
+}
+$('chatRescan').onclick=scanChatModels
+$('chatCached').onchange=populateNodes
 $('chatNodes').onchange=e=>{
  const box=e.target
  if(box.checked)chatSelection.add(box.value);else chatSelection.delete(box.value)
@@ -63,15 +106,23 @@ async function visitChat(){
  await chatAction('state')
  if(!can('host'))return
  try{
-  const adapters=await api('chat:adapters')
+  const adapters=await api('chat:adapters').catch(e=>{$('chatError').textContent=e.message;return []})
   const previous=$('chatAdapter').value
   $('chatAdapter').replaceChildren(new Option('Hugging Face base model',''),...adapters.map(a=>new Option(a.repo+' · '+new Date(a.date).toLocaleString(),a.id)))
+  if(can('models'))$('chatAdapter').add(new Option('Installed models','installed'),1)
   $('chatAdapter').value=previous
   if(!$('chatAdapter').value)$('chatAdapter').selectedIndex=0
   $('chatAdapter').onchange()
  }catch(e){$('chatError').textContent=e.message}
 }
-$('chatAdapter').onchange=()=>{$('chatRepo').disabled=$('chatLookup').disabled=!!$('chatAdapter').value;$('chatMatches').hidden=true}
+$('chatAdapter').onchange=()=>{
+ ++cacheRequest
+ cacheTargets=undefined
+ $('chatInstalled').hidden=$('chatAdapter').value!=='installed'
+ $('chatOnline').hidden=!!$('chatAdapter').value
+ $('chatMatches').hidden=true
+ populateNodes()
+}
 $('chatLookup').onclick=async()=>{
  const results=$('chatMatches')
  $('chatError').textContent='Searching…'
@@ -82,7 +133,15 @@ $('chatLookup').onclick=async()=>{
  }catch{$('chatError').textContent='Search unavailable. Paste the repository ID.'}
 }
 $('chatMatches').onchange=()=>{if($('chatMatches').value)$('chatRepo').value=$('chatMatches').value}
-$('host').onclick=()=>chatAction('load',{pins:[...document.querySelectorAll('#chatNodes input:checked')].map(b=>b.value),repo:$('chatRepo').value.trim(),adapter:$('chatAdapter').value,allowCPU:$('chatCpu').checked})
+$('host').onclick=()=>{
+ const adapter=$('chatAdapter').value,options={pins:chatPins(),allowCPU:$('chatCpu').checked}
+ if(adapter==='installed'){
+  const [repo,localRevision]=$('chatCached').value.split('@')
+  if(localRevision)return chatAction('load',{...options,repo,localRevision})
+  return
+ }
+ return chatAction('load',{...options,repo:$('chatRepo').value.trim(),adapter})
+}
 $('sendForm').onsubmit=e=>{
  e.preventDefault()
  if(chatState.status==='Ready'&&$('prompt').value.trim())chatAction('send',{text:$('prompt').value,temperature:Number($('temperature').value),maxTokens:Number($('maxTokens').value)})
