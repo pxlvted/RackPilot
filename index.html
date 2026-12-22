@@ -1,33 +1,138 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Rackpilot • Cluster</title><link rel="stylesheet" href="/term.css"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/overview.css"><link rel="stylesheet" href="/storage.css"><link rel="stylesheet" href="/update.css"><link rel="stylesheet" href="/models.css"><link rel="stylesheet" href="/assistant.css"></head>
-<body><header><div class="wrap"><strong><i data-lucide="layers-3"></i>Rackpilot</strong><nav aria-label="Main"><button class="active" data-page="Cluster"><i data-lucide="layout-grid"></i>Cluster</button><button data-page="Workloads"><i data-lucide="blocks"></i>Workloads</button><button data-page="Models"><i data-lucide="box"></i>Models</button><button data-page="Terminal"><i data-lucide="square-terminal"></i>Terminal</button><button data-page="Chat"><i data-lucide="messages-square"></i>Chat</button><button id="aiLaunch" data-page="Assistant" aria-controls="aiPanel"><i data-lucide="sparkles"></i>Assistant</button></nav><button id="add" class="primary"><i data-lucide="plus"></i>Add node</button><details id="userMenu"><summary aria-label="Account menu"><i data-lucide="user-round"></i></summary><div><button id="userSettings">User settings</button><button id="accounts" hidden>Accounts</button><button id="logout">Sign out</button></div></details></div></header>
-<main class="wrap"><section class="heading"><div><small id="mode"></small><h1 id="title">Cluster overview</h1><p id="intro"></p></div><div class="row"><button id="toggle"></button></div></section>
-<div id=connectionNotice hidden><span id=connectionText role=status></span><button id=retryConnection>Retry now</button></div>
-<div id="stats"></div><div id="training"></div><section id="team" class="row"><div><b>Train or host a model</b><div id="hint" class="line"></div></div><button id="selectIdle">Select idle</button><button class="primary" id="train">Train together</button><button id="openChat">Open chat</button></section><section class="toolbar"><h2 id="section"></h2><input type="search" id="search" aria-keyshortcuts="/" placeholder="Search nodes…" aria-label="Search nodes"><select id="filter" aria-label="Status"><option>All states</option><option>Running</option><option>Idle</option><option>Offline</option></select><button id="resetFilters" hidden>Clear filters</button></section><div id="grid"></div><section id="chatPane" hidden>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rackpilot • Cluster</title>
+<link rel="stylesheet" href="/term.css">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/overview.css">
+<link rel="stylesheet" href="/storage.css">
+<link rel="stylesheet" href="/update.css">
+<link rel="stylesheet" href="/models.css">
+<link rel="stylesheet" href="/assistant.css"></head>
+<body>
+<header>
+<div class="wrap">
+<strong>
+<i data-lucide="layers-3"></i>Rackpilot</strong>
+<nav aria-label="Main">
+<small>Infrastructure</small>
+<button class="active" data-page="Cluster">
+<i data-lucide="layout-grid"></i>Cluster</button>
+<button data-page="Workloads">
+<i data-lucide="blocks"></i>Workloads</button>
+<button data-page="Models">
+<i data-lucide="box"></i>Models</button>
+<button data-page="Terminal">
+<i data-lucide="square-terminal"></i>Terminal</button>
+<small>Workspace</small>
+<button id="openChat" data-page="Chat">
+<i data-lucide="messages-square"></i>Chat</button>
+<button id="aiLaunch" data-page="Assistant" aria-controls="aiPanel">
+<i data-lucide="sparkles"></i>Assistant</button></nav>
+<button id="toggle"></button>
+<details id="userMenu">
+<summary aria-label="Account menu">
+<i data-lucide="user-round"></i><span>Account</span>
+<i data-lucide="chevrons-up-down"></i></summary>
+<div>
+<button id="userSettings">User settings</button>
+<button id="accounts" hidden>Accounts</button>
+<button id="logout">Sign out</button></div></details></div></header>
+<main class="wrap">
+<section class="heading">
+<div>
+<small id="mode"></small>
+<h1 id="title">Cluster overview</h1>
+<p id="intro"></p></div>
+<div class="row">
+<button id="add" class="primary">
+<i data-lucide="plus"></i>Add node</button></div></section>
+<div id=connectionNotice hidden>
+<span id=connectionText role=status></span>
+<button id=retryConnection>Retry now</button></div>
+<div id="stats"></div>
+<div id="training"></div>
+<section id="team" class="row">
+<div>
+<b>Training selection</b>
+<div id="hint" class="line"></div></div>
+<button class="primary" id="train">Train together</button></section>
+<section class="toolbar">
+<h2 id="section"></h2>
+<button id="selectIdle">Select idle</button>
+<button id="finished" aria-pressed="false" hidden>Show finished</button>
+<input type="search" id="search" aria-keyshortcuts="/" placeholder="Search nodes…" aria-label="Search nodes">
+<select id="filter" aria-label="Status">
+<option>All states</option>
+<option>Running</option>
+<option>Idle</option>
+<option>Offline</option></select>
+<button id="resetFilters" hidden>Clear filters</button>
+<div id="views" role="group" aria-label="Node layout">
+<button aria-label="Card view" title="Card view" aria-pressed="true">
+<i data-lucide="layout-grid"></i></button>
+<button aria-label="List view" title="List view" aria-pressed="false">
+<i data-lucide="list"></i></button></div></section>
+<div id="grid"></div>
+<section id="chatPane" hidden>
  <aside>
  <h2>Model hosting</h2>
  <div id="chatSetup">
- <label>Model source<select id="chatAdapter"><option value="">Hugging Face base model</option></select></label>
- <label>Model ID<div class="row"><input id="chatRepo" value="Qwen/Qwen2.5-0.5B-Instruct"><button id="chatLookup" type="button">Search</button></div></label>
+ <label>Model source<select id="chatAdapter">
+<option value="">Hugging Face base model</option></select></label>
+ <label>Model ID<div class="row">
+<input id="chatRepo" value="Qwen/Qwen2.5-0.5B-Instruct">
+<button id="chatLookup" type="button">Search</button></div></label>
  <select id="chatMatches" hidden aria-label="Search results"></select>
  <p>Use an instruction-tuned Llama, Mistral, Qwen2 or Qwen3 model with safetensors.</p>
- <b>Computers</b><p>Layers are assigned automatically using free VRAM at launch, with space reserved for the chat cache.</p><div id="chatNodes"></div>
- <label class="pick"><input type="checkbox" id="chatCpu">Allow CPU fallback</label>
+ <b>Computers</b>
+<p>Layers are assigned automatically using free VRAM at launch, with space reserved for the chat cache.</p>
+<div id="chatNodes"></div>
+ <label class="pick">
+<input type="checkbox" id="chatCpu">Allow CPU fallback</label>
  <button id="host" class="primary">Load across computers</button>
  </div>
- <div id="hosted" hidden><b id="hostName"></b><p id="chatSaved"></p><div id="stages"></div><button id="unload">Unload model</button></div>
+ <div id="hosted" hidden>
+<b id="hostName"></b>
+<p id="chatSaved"></p>
+<div id="stages"></div>
+<button id="unload">Unload model</button></div>
  <p id="chatError" role="alert"></p>
  </aside>
  <div id="conversation">
- <div class="row"><b id="chatStatus">Unloaded</b><button id="clearChat">New chat</button></div>
+ <div class="row">
+<b id="chatStatus">Unloaded</b>
+<button id="clearChat">New chat</button></div>
  <div id="messages" aria-live="polite"></div>
- <form id="sendForm"><textarea rows="2" id="prompt" maxlength="16000" placeholder="Message your model…" aria-label="Chat message"></textarea>
- <div class="row"><label>Max tokens <input type="number" min="1" max="1024" value="256" id="maxTokens"></label><label>Temperature <input type="number" min="0" max="2" step="0.1" value="0.7" id="temperature"></label>
- <button type="button" id="stopReply" hidden>Stop</button><button class="primary" id="sendChat">Send</button></div></form>
- </div>
-</section><section id="aiPanel" aria-label="Rackpilot assistant" hidden></section></main>
-<dialog aria-labelledby="modalTitle"><form id="form"><div class="toolbar"><h2 id="modalTitle"></h2><button type="button" id="close" aria-label="Close"><i data-lucide="x"></i></button></div><div id="body"></div><p id="error"></p><button class="primary" id="submit">Connect</button></form></dialog>
-<script src="/icons.js"></script><script src="/term.js"></script><script>const account=ACCOUNT_DATA</script><script src="/access.js"></script><script src="/app.js"></script><script src="/shared-ui.js"></script><script src="/chat-ui.js"></script><script src="/storage-ui.js"></script><script src="/overview-ui.js"></script><script src="/update-ui.js"></script><script src="/models-ui.js"></script><script src="/assistant-ui.js"></script></body></html>
-
-
-
-
+ <form id="sendForm">
+<textarea rows="2" id="prompt" maxlength="16000" placeholder="Message your model…" aria-label="Chat message"></textarea>
+ <div class="row">
+<label>Max tokens <input type="number" min="1" max="1024" value="256" id="maxTokens"></label>
+<label>Temperature <input type="number" min="0" max="2" step="0.1" value="0.7" id="temperature"></label>
+ <button type="button" id="stopReply" hidden>Stop</button>
+<button class="primary" id="sendChat">Send</button></div></form>
+ </div></section>
+<section id="aiPanel" aria-label="Rackpilot assistant" hidden></section></main>
+<dialog aria-labelledby="modalTitle">
+<form id="form">
+<div class="toolbar">
+<h2 id="modalTitle"></h2>
+<button type="button" id="close" aria-label="Close">
+<i data-lucide="x"></i></button></div>
+<div id="body"></div>
+<p id="error"></p>
+<button class="primary" id="submit">Connect</button></form></dialog>
+<script src="/icons.js"></script>
+<script src="/term.js"></script>
+<script>const account=ACCOUNT_DATA</script>
+<script src="/access.js"></script>
+<script src="/app.js"></script>
+<script src="/shared-ui.js"></script>
+<script src="/chat-ui.js"></script>
+<script src="/storage-ui.js"></script>
+<script src="/overview-ui.js"></script>
+<script src="/update-ui.js"></script>
+<script src="/models-ui.js"></script>
+<script src="/assistant-ui.js"></script></body></html>

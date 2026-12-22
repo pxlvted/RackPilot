@@ -5,7 +5,7 @@
  button.type='button'
  button.setAttribute('aria-controls','workerUpdates')
  button.title='Send this dashboard’s worker software to all idle paired computers and restart their agents'
- $('toggle').before(button)
+ $('add').before(button)
  const panel=document.createElement('section')
  panel.id='workerUpdates'
  panel.setAttribute('aria-label','Worker updates')
@@ -14,9 +14,10 @@
  $('stats').before(panel)
  const summary=panel.querySelector('b'),dismiss=panel.querySelector('button')
  const progress=panel.querySelector('progress'),list=panel.querySelector('ul')
- let busy=false,visible=false,loaded=false,timer
+ let dismissTimer,busy=false,visible=false,loaded=false,timer
  function sync(){
-  panel.hidden=demo||!visible
+  button.hidden=page!=='Cluster'||demo||!real.length
+  panel.hidden=page!=='Cluster'||demo||!visible
   button.disabled=demo||busy||!ready||!real.length
   const label=busy&&!demo?'Updating workers…':'Update all workers'
   if(button.textContent!==label)button.textContent=label
@@ -26,6 +27,7 @@
   }
  }
  function display(title,items=[]){
+  clearTimeout(dismissTimer)
   visible=true
   dismiss.hidden=busy
   progress.hidden=!busy
@@ -76,8 +78,10 @@
    const result=await api(start?'updates:start':'updates:status')
    busy=!!result.active
    const items=result.items||[]
-   if(busy||items.length||tracking){
+   const success=!busy&&items.every(item=>['Updated','Current'].includes(item.status))
+   if(busy||tracking||!success){
     display(busy?'Updating workers…':items.length?'Worker update results':'No workers to update',items)
+    if(success)dismissTimer=setTimeout(()=>{visible=false;sync()},10000)
     if(!busy&&tracking)refresh()
    }
   }catch(e){

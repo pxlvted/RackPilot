@@ -17,6 +17,7 @@ async function test(){
  p.setDefaultTimeout(18000)
  p.on('pageerror',e=>console.error(e.message))
  await p.goto(url)
+ await p.click('nav [data-page=Models]')
  await p.click('[data-action=models]')
  const repo='hf-internal-testing/tiny-random-LlamaForCausalLM'
  await p.fill('.model-tools input',repo)

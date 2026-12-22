@@ -2,11 +2,7 @@ let chatState={messages:[]},chatVersion=0,chatTimer,chatSelection=new Set()
 function showChat(){
  const visible=page==='Chat'
  $('chatPane').hidden=!visible||demo
- $('toggle').hidden=visible&&!demo
- if(visible){
-  $('training').hidden=true
-  if(!demo)populateNodes()
- }else $('training').hidden=false
+ if(visible&&!demo)populateNodes()
 }
 function populateNodes(){
  const eligible=real.filter(n=>state(n)==='Idle'&&n.chatPipeline)
@@ -96,5 +92,3 @@ $('unload').onclick=()=>chatAction('unload')
 $('clearChat').onclick=()=>chatAction('clear')
 $('stopReply').onclick=()=>chatAction('stop')
 const chatTab=document.querySelector('[data-page="Chat"]')
-
-$('openChat').onclick=()=>chatTab.click()

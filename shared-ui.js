@@ -23,23 +23,24 @@ function team(visible=visibleNodes(demo?samples:real)){
  for(const pin of selected)if(!all.some(n=>n.pin===pin&&available(n)))selected.delete(pin)
  const idle=visible.filter(available)
  const hidden=selected.size-idle.filter(n=>selected.has(n.pin)).length
- $('team').querySelector('b').textContent=can('train')?(can('chat')?'Train or host a model':'Train a model'):'Model chat'
- $('team').hidden=page!=='Cluster'||!all.length
- const hint=hidden?hidden+' hidden by filters':idle.length?'Select idle nodes for training':
-  visible.some(n=>state(n)==='Idle'&&!available(n))?'Update older agents to enable selection':'No eligible idle nodes in view'
- $('hint').textContent=selected.size+' selected · '+hint
- $('selectIdle').textContent=selected.size?'Clear selection':visible.length<all.length?'Select visible idle':'Select idle'
+ $('team').hidden=page!=='Cluster'||!selected.size
+ $('team').querySelector('b').textContent=selected.size+' selected for training'
+ $('hint').textContent=hidden?hidden+' hidden by filters':''
+ $('selectIdle').hidden=page!=='Cluster'||(!selected.size&&!idle.length)
+ $('selectIdle').textContent=selected.size?'Clear selection':visible.length<all.length?'Select visible idle':'Select idle for training'
  $('selectIdle').disabled=!selected.size&&!idle.length
  $('train').textContent=selected.size>1?'Train together':'Train model'
  $('train').disabled=selected.size===0||(!demo&&latest.active)
  const r=demo?preview:latest
- $('training').innerHTML=!r.id||page==='Terminal'?'':'<div class="row"><b>'+esc(r.name)+' · '+esc(r.status)+'</b>'+(r.active?'<button id="cancelTraining">Stop training</button>':'')+'</div><p>'+r.names.map(esc).join(' + ')+' · Step '+r.step+' / '+r.steps+(r.loss!=null?' · Loss '+r.loss.toFixed(4):'')+'</p><progress value="'+r.step+'" max="'+r.steps+'"></progress>'+(r.devices?'<p>'+esc(r.repo||'')+' '+r.devices.map(esc).join(' · ')+'</p>':'')+(r.storageWarning?'<p>'+esc(r.storageWarning)+'</p>':'')+(r.reason?'<p>'+esc(r.reason)+'</p>':'')+(r.file?'<p>Saved model</p><code>'+esc(r.file)+'</code>':'')
- if(r.stages&&page!=='Terminal'){
+ $('training').hidden=!r.id||!(page==='Workloads'||(page==='Cluster'&&(r.active||demo)))
+ if($('training').hidden)return
+ $('training').innerHTML='<div class="row"><b>'+esc(r.name)+' · '+esc(r.status)+'</b>'+(r.active?'<button id="cancelTraining">Stop training</button>':'')+'</div><p>'+r.names.map(esc).join(' + ')+' · Step '+r.step+' / '+r.steps+(r.loss!=null?' · Loss '+r.loss.toFixed(4):'')+'</p><progress value="'+r.step+'" max="'+r.steps+'"></progress>'+(r.devices?'<p>'+esc(r.repo||'')+' '+r.devices.map(esc).join(' · ')+'</p>':'')+(r.storageWarning?'<p>'+esc(r.storageWarning)+'</p>':'')+(r.reason?'<p>'+esc(r.reason)+'</p>':'')+(r.file?'<p>Saved model</p><code>'+esc(r.file)+'</code>':'')
+ if(r.stages){
   const summary=$('training').querySelector('progress + p')
   if(summary)summary.innerHTML=esc(r.repo)+' · Automatic placement'
   summary?.insertAdjacentHTML('afterend','<div class="assignments">'+stageDetails(r.stages)+'</div>')
  }
- if(r.active&&page!=='Terminal'&&r.savedAt)$('training').insertAdjacentHTML('beforeend','<p>'+(r.restored?'Restored from disk · ':'')+'Step '+Number(r.step)+' saved to disk at '+new Date(r.savedAt).toLocaleTimeString()+' · '+Number(r.recoveries||0)+' redistribution attempts</p>')
+ if(r.active&&r.savedAt)$('training').insertAdjacentHTML('beforeend','<p>'+(r.restored?'Restored from disk · ':'')+'Step '+Number(r.step)+' saved to disk at '+new Date(r.savedAt).toLocaleTimeString()+' · '+Number(r.recoveries||0)+' redistribution attempts</p>')
  if($('cancelTraining'))$('cancelTraining').onclick=async()=>{latest=await api('cancel',{id:r.id});team();refresh()}
 }
 $('grid').onchange=e=>{
@@ -64,6 +65,7 @@ $('train').onclick=()=>{
  if(demo)preview={id:'demo',name,names,steps,step:steps,status:'Demo preview · simulated'}
  else latest=await api('train',{name,text,steps,pins,...options})
  selected.clear()
+ render()
  })
  setupHub(pins)
  $('corpus').value='The cluster wakes at dawn. Each computer learns from a different page, and together they tell a story.\n'.repeat(Math.max(4,pins.length))

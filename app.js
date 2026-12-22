@@ -30,28 +30,42 @@ function readings(el,n){
  const values=[n.gpus?.[0]?.busy,n.cpu,n.used/n.total*100]
  el.querySelectorAll('.metric').forEach((row,i)=>{
   const value=n.online&&Number.isFinite(values[i])?Math.round(values[i]):null
+  row.hidden=value===null
   row.querySelector('b').textContent=value===null?'—':value+'%'
   row.querySelector('.bar div').style.width=Math.max(0,Math.min(100,value||0))+'%'
  })
 }
 function card(n,i){
  const badge=n.checking?'<span class="status Offline">Connecting</span>':n.delayed?`<span class="status delayed" title="Last report ${esc(new Date(n.lastSeen).toLocaleTimeString())} &middot; Retrying connection">${state(n)} &middot; Delayed</span>`:`<span class="status ${state(n)}">${state(n)}</span>`
- const s=state(n),run=s==='Running',g=n.gpus?.[0],color=run?'#b3f674':n.online?'#7dd3fc':'#697575'
+ const s=state(n),run=s==='Running',g=n.gpus?.[0],color=run?'#58e1bc':n.online?'#7dd3fc':'#697575'
  if(page!=='Cluster'){
   const jobs=page==='Workloads',terminal=page==='Terminal'
   const action=jobs?'logs':terminal?'ssh':'models'
   return `<article class="compact" data-id="${esc(n.pin)}">
    ${icon(jobs?'activity':terminal?'square-terminal':'box')}
    <div><h3>${esc(jobs?n.job.name:n.name)}</h3><div class="line">${esc(jobs?n.name+' · '+(run?'Running':n.online?'Exit '+(n.job.exit??'unknown'):'Offline'):n.host+' · '+(g?.name||'CPU'))}</div></div>
-   ${badge}
+   ${jobs&&n.online&&!run?'<span class="status '+(n.job.exit===0?'Idle':'delayed')+'">'+(n.job.exit===0?'Finished':'Check logs')+'</span>':badge}
    <button data-action="${action}" ${terminal||n.online?'':'disabled'}>${jobs?'View logs':terminal?(n.hostLogin||demo?'Open SSH':'Save login'):'Manage models'}</button>
    ${terminal&&n.hostLogin?'<button data-action="password" title="Change SSH password" aria-label="Change SSH password">'+icon('key-round')+'</button>':'<button data-action="more" aria-label="Node details" title="Node details">'+icon('ellipsis')+'</button>'}</article>`
  }
  return `<article data-id="${esc(n.pin)}"><div class="row">${picker(n,i)}${badge}</div>
  <div class="machine">${tower(color)}<div><h3>${esc(n.name)}</h3><div class="line">${esc(n.online?(g?(n.gpus.length>1?n.gpus.length+' × ':'')+g.name:'CPU only')+' · '+Math.round(n.total/gb)+' GB RAM':n.checking?'Waiting for first report':'Connection unavailable')}</div><div class="ip">${esc(n.host)}</div></div></div>
- ${metric('GPU',color)}${metric('CPU','#82bafa')}${metric('RAM','#b9a2ff')}
- <div class="job">${icon(run?'activity':'minus')}${esc(run?n.job.name:n.online?n.job?'Last exit · '+n.job.exit:n.delayed?'Waiting for status':'Ready for work':n.checking?'Connecting':n.job?'Last seen: '+n.job.name:'Offline')}</div>
- <div class="row"><button data-action="${run?'logs':'start'}" ${!n.online?'disabled':''}>${icon(run?'scroll-text':'play')}${run?'View logs':'Run job'}</button><button title="Models" aria-label="Models" data-action="models">${icon('box')}</button><button title="SSH terminal" data-action="ssh" ${!n.tunnel&&!demo?'disabled':''}>${icon('square-terminal')}</button><button title="Server overview and storage" data-action="more">${icon('ellipsis')}</button></div></article>`
+ <div class="meters">${metric('GPU','#55dac0')}${metric('CPU','#75afff')}${metric('RAM','#ba9bff')}</div>
+ ${run?`<div class="job">${icon('activity')}${esc(n.job.name)}</div>`:''}
+ <div class="row"><button data-action="${run?'logs':'start'}" ${!n.online?'disabled':''}>${icon(run?'scroll-text':'play')}${run?'View logs':'Run job'}</button><button title="Server overview and storage" data-action="more">${icon('server')}Details</button></div></article>`
+}
+function setLayout(list){
+ $('grid').classList.toggle('list',list)
+ $('views').firstElementChild.setAttribute('aria-pressed',String(!list))
+ $('views').lastElementChild.setAttribute('aria-pressed',String(list))
+}
+setLayout(localStorage.nodeLayout==='list')
+$('views').onclick=e=>{
+ const button=e.target.closest('button')
+ if(!button)return
+ const list=button===$('views').lastElementChild
+ setLayout(list)
+ localStorage.nodeLayout=list?'list':'cards'
 }
 let listFailed=false,listRequest=0
 function displayConnection(){
@@ -61,9 +75,14 @@ function displayConnection(){
  $('connectionNotice').hidden=!stale
  $('connectionText').textContent=ready?'Showing the last known node status. Retrying automatically.':'Waiting for the controller. Retrying automatically.'
 }
+let includeFinished=false
+$('finished').onclick=()=>{
+ includeFinished=!includeFinished
+ render()
+}
 function visibleNodes(all){
  const query=$('search').value.trim().toLowerCase()
- return all.filter(n=>(page!=='Workloads'||n.job)&&(page!=='Terminal'||demo||n.tunnel)&&
+ return all.filter(n=>(page!=='Workloads'||(n.job&&(n.job.running||n.job.exit!==0||includeFinished||!n.online)))&&(page!=='Terminal'||demo||n.tunnel)&&
   [n.name,n.host,...(n.gpus||[]).map(g=>g.name),page==='Workloads'?n.job.name:''].join(' ').toLowerCase().includes(query)&&
   (!$('filter').selectedIndex||state(n)===$('filter').value))
 }
@@ -74,12 +93,14 @@ function render(record=false){ showChat()
  if(record){historyData.push(values);historyData=historyData.slice(-24)}
  displayConnection()
  $('toggle').textContent=demo?'Exit demo':'Try demo'
+ $('views').hidden=page!=='Cluster'||!all.length
+ $('add').hidden=page!=='Cluster'||(!all.length&&ready)
  $('title').textContent=page==='Cluster'?'Cluster overview':page
  document.title='Rackpilot · '+page
  document.body.dataset.page=page
  document.body.classList.toggle('demo',demo)
  $('intro').textContent={
-  Cluster:'',Workloads:'See the latest job on each node and open its logs.',
+  Cluster:'',Workloads:'Monitor training and view the latest job on each node.',
   Models:'Choose a node to browse downloads or configure shared model storage.',
   Terminal:'Open a host shell using the saved SSH login, even when the worker is offline.',
   Assistant:demo?'Exit demo to use the assistant.':'Tasks continue while you browse other dashboard tabs.',
@@ -88,8 +109,8 @@ function render(record=false){ showChat()
  $('stats').hidden=page!=='Cluster'||!all.length
  if(!$('stats').hidden)$('stats').innerHTML=['Nodes online','Active jobs','GPU utilization','RAM in use'].map((label,i)=>{
  let points=historyData.map(row=>row[i]||0)
- const max=Math.max(...points,1)
- return `<div class="stat"><div class="row" style="justify-content:flex-start">${icon(['server','boxes','cpu','memory-stick'][i])}${label}</div><b>${values[i]??'—'}${[' / '+all.length,'',avg===null?'':'%',' GB'][i]}</b>${points.length>1?`<svg class="spark" viewBox="0 0 100 40" preserveAspectRatio="none"><polyline fill="none" stroke="currentColor" stroke-width="2" points="${points.map((p,j)=>j*100/(points.length-1)+','+(38-34*p/max)).join(' ')}"/></svg>`:''}</div>`
+ const max=Math.max(...points,1),low=Math.min(...points),range=max-low||1
+ return `<div class="stat"><div class="row" style="justify-content:flex-start">${icon(['server','boxes','cpu','memory-stick'][i])}${label}</div><b>${values[i]??'—'}<em>${[' / '+all.length,'',avg===null?'':'%',' GB'][i]}</em></b>${points.length>1?`<svg class="spark" viewBox="0 0 100 40" preserveAspectRatio="none"><polyline fill="none" stroke="currentColor" stroke-linejoin="round" vector-effect="non-scaling-stroke" stroke-width="1.6" points="${points.map((p,j)=>j*100/(points.length-1)+','+(35-28*(p-low)/range)).join(' ')}"/></svg>`:''}</div>`
  }).join('')
 
  const query=$('search').value.trim().toLowerCase()
@@ -98,19 +119,19 @@ function render(record=false){ showChat()
  $('filter').lastElementChild.hidden=page==='Terminal'
  $('search').setAttribute('aria-label',page==='Workloads'?'Search jobs and nodes':'Search nodes and GPUs')
  $('search').placeholder=page==='Workloads'?'Find job or node…':'Find node or GPU…'
+ const finished=all.filter(n=>n.online&&n.job?.exit===0&&!n.job.running).length
+ $('finished').hidden=page!=='Workloads'||!finished
+ $('finished').textContent=(includeFinished?'Hide':'Show')+' finished ('+finished+')'
+ $('finished').setAttribute('aria-pressed',String(includeFinished))
  const list=visibleNodes(all)
  team(list)
- $('section').textContent=(page==='Workloads'?'Recent jobs':page==='Terminal'?'SSH hosts':'Nodes')+' ('+list.length+')'
+ $('section').innerHTML=(page==='Workloads'?'Node jobs':page==='Terminal'?'SSH hosts':'Nodes')+' <span>'+list.length+'</span>'
  const grid=$('grid')
  const assistant=page==='Assistant'
  $('aiPanel').hidden=!assistant
- if(assistant){
-  $('training').hidden=true
-  $('toggle').hidden=!demo
- }
  grid.hidden=page==='Chat'||assistant
  renderModelInventory(page==='Models'&&!demo&&can('models')?all:[])
- document.querySelector('main>.toolbar').hidden=grid.hidden||!all.length
+ document.querySelector('main>.toolbar').hidden=grid.hidden||!all.length||(page==='Workloads'&&!filtered&&!all.some(n=>n.job))
  if(grid.hidden)return
  if(!list.length){
   icons()
@@ -119,8 +140,8 @@ function render(record=false){ showChat()
    return
   }
   const pair=!all.length&&can('nodes')
-  const title=!all.length?(pair?'Connect your first computer':'No nodes connected'):filtered?'No results':page==='Workloads'?'No jobs yet':'No SSH hosts'
-  const hint=pair?'Link a Linux server over SSH.':!all.length?'Ask an administrator to add a node.':filtered?'Clear the filters to see all available results.':page==='Workloads'?'Start a job from the Cluster page.':can('nodes')?'Use Add node to link a server over SSH.':'Ask an administrator to link a server over SSH.'
+  const title=!all.length?(pair?'Connect your first computer':'No nodes connected'):filtered?'No results':page==='Workloads'?'No active node jobs':'No SSH hosts'
+  const hint=pair?'Link a Linux server over SSH.':!all.length?'Ask an administrator to add a node.':filtered?'Clear the filters to see all available results.':page==='Workloads'?finished&&!includeFinished?'Choose Show finished to review recent logs.':'Start a job from Cluster.':can('nodes')?'Use Add node to link a server over SSH.':'Ask an administrator to link a server over SSH.'
   grid.innerHTML=`<div class="empty">${tower('#b3f674')}<h2>${title}</h2><p>${hint}</p>${pair?'<button class="primary" data-action="pair">Add node</button>':''}</div>`
   return
  }
@@ -174,7 +195,7 @@ $('retryConnection').onclick=async e=>{
 }
 function demoHistory(){return Array.from({length:16},(_,i)=>[3+Math.floor(i/7),1+Math.floor(i/6),45+Math.sin(i)*10+i,76+i*4])}
 function switchMode(d){ selected.clear()
- demo=d;localStorage.mode=d?'demo':'live';historyData=[];$('search').value='';$('filter').selectedIndex=0
+ includeFinished=false;demo=d;localStorage.mode=d?'demo':'live';historyData=[];$('search').value='';$('filter').selectedIndex=0
  if(d)historyData=demoHistory()
  filters.clear()
  if(page==='Chat'&&!d)visitChat()
