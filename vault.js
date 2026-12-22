@@ -9,10 +9,41 @@ async function volume(a,create){
  if(row.error)throw Error(row.error)
  return row.path
 }
+// Only unlink run-owned, regular files. Retrying after a partial cleanup is safe.
+async function cleanRun(root,a){
+ if(!/^[a-f0-9-]{36}$/.test(a.id))throw Error('Invalid run')
+ const remove=a.mode==='removeRun'
+ const device=(await fs.stat(root)).dev
+ let dir=root,files
+ if(a.name==='exports'){
+  for(const part of ['rackpilot-exports',a.id]){
+   dir=path.join(dir,part)
+   const stat=await fs.lstat(dir).catch(e=>{if(e.code!=='ENOENT')throw e})
+   if(!stat)return
+   if(!stat.isDirectory()||stat.isSymbolicLink()||stat.dev!==device)throw Error('Unsafe export directory')
+  }
+  files=(await fs.readdir(dir)).filter(f=>['F16.gguf','Q4_K_M.gguf','Q8_0.gguf'].includes(f))
+ }else{
+  if(!['corpus.txt','checkpoint.json','model.pt','model.gguf','adapter_model.safetensors','adapter_config.json'].includes(a.name))
+   throw Error('Invalid run file')
+  files=(await fs.readdir(dir)).filter(f=>f.startsWith(a.id+'-')&&/^[a-f0-9]{64}$/.test(f.slice(37,101))&&f.slice(101)==='-'+a.name)
+ }
+ for(const name of files){
+  const file=path.join(dir,name)
+  const stat=await fs.lstat(file)
+  if(!stat.isFile()||stat.dev!==device)throw Error('Unsafe training file')
+  if(remove)await fs.unlink(file)
+ }
+ if(remove&&a.name==='exports')await fs.rmdir(dir).catch(e=>{if(!['ENOENT','ENOTEMPTY'].includes(e.code))throw e})
+}
 async function serve(stream,a){
  let tmp,handle
  try{
   const dir=await volume(a,a.mode==='put'||a.mode==='probe')
+  if(a.mode==='checkRun'||a.mode==='removeRun'){
+   await cleanRun(dir,a)
+   return stream.end(JSON.stringify({ok:true,cleanup:true})+'\n')
+  }
   if(a.mode==='probe')return stream.end('{"ok":true}\n')
   if(!/^[a-f0-9]{64}$/.test(a.hash)||!/^[a-f0-9-]{36}$/.test(a.id)||
     !['base.part','base.json','corpus.txt','model.pt','model.gguf','adapter_model.safetensors','adapter_config.json','checkpoint.json','chat.json'].includes(a.name))

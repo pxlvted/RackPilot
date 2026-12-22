@@ -6,6 +6,7 @@ const {Writable}=require('node:stream')
 const nodes=[{pin:'store',name:'Storage'},{pin:'worker'}]
 require('./model-store').configure(nodes,nodes[0],{server:true})
 const pool=require('./pool')
+pool.localFolder=async pin=>({pin,drive:'test',folder:'hub'})
 const weights=Buffer.alloc(3000010,42)
 pool.get=async(id,name)=>name.endsWith('.json')?Buffer.from('{"base_model_name_or_path":"test/base","revision":"abc"}'):weights
 let unavailable=true

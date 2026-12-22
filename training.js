@@ -140,7 +140,12 @@ function training(nodes,connect,probe,register=()=>{}){
    }
   }
  }
- return async function handle(a){
+ handle.forget=ids=>{
+  disk.forgetTraining(ids)
+  if(ids.has(current?.id))current=null
+ }
+ return handle
+ async function handle(a){
   if(a.op==='progress')return current||{}
   if(a.op==='cancel'){
    if(current?.active&&current.id===a.id){

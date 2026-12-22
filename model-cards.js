@@ -2,9 +2,26 @@
 const library=require('./model-store')
 const {randomUUID}=require('node:crypto')
 const file='model-cards.json'
-module.exports=function modelCards(nodes,connect,api){
+module.exports=function modelCards(nodes,connect,api,forget=()=>{}){
  const cards=read(file,[])
- for(const c of cards)c.installed??=c.retry?{id:c.run}:c.output
+ const deleting=new Set()
+ function runs(c){
+  return new Set([c.run,c.installed?.id,c.output?.id,...(c.previous||[]),...(c.attempts||[])].filter(Boolean))
+ }
+ for(const c of cards){
+  c.installed??=c.retry?{id:c.run}:c.output
+  if(!c.exports){
+   c.exports=[]
+   if(c.output?.pin)c.exports.push({id:c.output.id,pin:c.output.pin})
+   if(c.retry&&c.pin)c.exports.push({id:c.run,pin:c.pin})
+   for(const id of c.previous||[]){
+    if(c.pin&&require('./pool').objects().some(o=>o.id===id&&o.name==='adapter_config.json'))c.exports.push({id,pin:c.pin})
+   }
+  }
+ }
+ function blocked(id){
+  return !!id&&cards.some(c=>(c.deleting||deleting.has(c))&&runs(c).has(id))
+ }
  function publish(c,format){
   if(c.installed&&c.installed.id!==c.run)c.previous=[...(c.previous||[]),c.installed.id]
   c.installed={id:c.run,format}
@@ -21,6 +38,7 @@ module.exports=function modelCards(nodes,connect,api){
  }
  function identify(id){
   if(!id)return
+  if(blocked(id))return {previous:true}
   const c=cards.find(c=>c.installed?.id===id||c.previous?.includes(id))
   if(c)return {title:c.name,previous:c.installed.id!==id}
  }
@@ -79,6 +97,13 @@ module.exports=function modelCards(nodes,connect,api){
    persist()
    const config=JSON.parse(await pool.get(c.run,'adapter_config.json'))
    const weights=await pool.get(c.run,'adapter_model.safetensors')
+   c.exports??=[]
+   if(!c.exports.some(x=>x.id===c.run)){
+    pool.invalidate(c.pin)
+    const target=await pool.localFolder(c.pin,'models')
+    c.exports.push({id:c.run,pin:c.pin,target})
+    persist()
+   }
    await source(c.pin,async send=>{
     if((await send({op:'artifact',id:c.run})).ready)return
     await send({op:'resolve',repo:config.base_model_name_or_path,revision:config.revision})
@@ -101,12 +126,30 @@ module.exports=function modelCards(nodes,connect,api){
    cancel.abort()
    return {}
   }
+  if(deleting.has(c)||c?.deleting&&a.op!=='cards:delete')throw Error('Retry model deletion first.')
   if(c?.active||preparing&&c===preparing)throw Error('Model is busy')
   if(a.op==='cards:delete'){
    if(!c)throw Error('Unknown card')
-   save(file,cards.filter(card=>card!==c))
-   cards.splice(cards.indexOf(c),1)
-   return {deleted:true}
+   const ids=runs(c)
+   if(c.run!==a.run)throw Error('Model changed. Refresh and confirm deletion again.')
+   if(cards.some(other=>other!==c&&[...runs(other)].some(id=>ids.has(id))))throw Error('Another model uses these training files.')
+   deleting.add(c)
+   try{
+    if(ids.size){
+     const training=await api({op:'progress'}),chat=await api({op:'chat:state'})
+     if(training.active&&(ids.has(training.id)||ids.has(training.parent)))throw Error('Finish training before deleting this model.')
+     if(chat.active&&(ids.has(chat.adapter)||ids.has(chat.trained?.id)||!chat.repo&&!chat.trained))
+      throw Error('Unload this model in Chat before deleting it.')
+     await require('./pool').deleteRuns(ids,c.exports||[],()=>{
+      c.deleting=true
+      persist()
+     })
+     forget(ids)
+    }
+    save(file,cards.filter(card=>card!==c))
+    cards.splice(cards.indexOf(c),1)
+    return {deleted:true}
+   }finally{deleting.delete(c)}
   }
   if(a.op==='cards:save'){
    const {name,description,repo=''}=a
@@ -129,7 +172,7 @@ module.exports=function modelCards(nodes,connect,api){
   if(repo!==undefined&&repo!==''&&(typeof repo!=='string'||!/^[a-zA-Z0-9][\w.-]*\/[a-zA-Z0-9][\w.-]*$/.test(repo)||repo.includes('..')||repo.includes('--')||repo.length>160))throw Error('Use a Hugging Face owner/model ID')
   const store=repo&&library.server(nodes)
   if(repo&&(!store&&!parent||store&&store.pin!==a.pin))throw Error('Check model storage and reopen training.')
-  if((await api({op:'progress'})).active||busy||c.active)throw Error('Training already active')
+  if((await api({op:'progress'})).active||busy||c.active||deleting.has(c)||c.deleting)throw Error('Training already active')
   if(!cards.includes(c))throw Error('Card was deleted')
   busy=true
   preparing=c
@@ -172,6 +215,7 @@ module.exports=function modelCards(nodes,connect,api){
     c.status='Starting training'
     record(c,c.status+' - '+steps+' steps')
     const run=await api({op:'train',parent:parent?.id,repo:repo||undefined,pins:a.pins,steps,scratch:repo||parent?.format==='pt'?undefined:'q4',allowCPU:a.allowCPU,name:c.name,text})
+    if(c.run)c.attempts=[...(c.attempts||[]),c.run]
     Object.assign(c,{active:true,pin:repo?store?.pin:undefined,run:run.id,base:repo,scratch:repo?false:parent?.format==='pt'?true:'q4',steps,status:'Training',retry:false})
     persist()
     finish(c)
@@ -181,6 +225,7 @@ module.exports=function modelCards(nodes,connect,api){
  async function download(id,variant,res){
   const card=cards.find(c=>c.output?.id===id)
   const output=card?.output
+  if(blocked(id))throw Error('Deletion in progress')
   if(!output)throw Error('Unknown export')
   const filename=encodeURIComponent(card.name.toWellFormed().replace(/[\\/<>:"|?*]/g,'_')).replace(/'/g,'%27')
   if(output.format==='pt'||output.format==='gguf'){
@@ -204,5 +249,5 @@ module.exports=function modelCards(nodes,connect,api){
    res.end()
   })
  }
- return {handle,download,register,identify,busy:()=>busy,resume(){const c=cards.find(x=>x.active);if(c)finish(c)}}
+ return {handle,download,register,identify,blocked,busy:()=>busy,resume(){const c=cards.find(x=>x.active);if(c)finish(c)}}
 }

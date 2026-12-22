@@ -251,7 +251,7 @@ Update the worker program separately. Install a trusted llama.cpp checkout on th
 
 ## Server model library
 
-In **Models**, users with model management permission can choose **Delete cache** to remove all cached revisions from the displayed storage server. **Delete card** removes the shared description and export links while keeping cached files and training outputs. Download any exports you need before deleting a card. If a model has both a card and cached files, confirm each action separately to remove both from the library.
+In **Models**, users with model management permission can choose **Delete cache** to remove all cached revisions from the displayed storage server. **Delete card** removes a draft. **Delete model** permanently removes a trained card, its recorded versions, training text, checkpoints, weights, adapters and GGUF exports on the workers. Unload the model and connect the workers and drives first. Update older workers before deleting. If cleanup is interrupted, reconnect them and retry deletion. Shared base caches, chat history, original input files and copies downloaded outside Rackpilot are kept. Files from older installations without recorded locations may need manual cleanup.
 
 Use **Update all workers** to install the model library on existing workers. Open the box icon on a server card or choose **… → Models**. The list covers Hugging Face repositories in that worker's current Model weights cache. Each size counts regular files in the repository directory including shared blobs once, skipping symlinks. Incomplete downloads and older revisions can take up space. The totals exclude training outputs, chat, temporary files, unrelated directories and external model managers.
 

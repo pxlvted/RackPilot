@@ -86,8 +86,11 @@ async function hostDrive(n,a){
   })
  }finally{if(attach)sharing=false}
 }
-const cards=require('./model-cards')(nodes,connect,a=>api(a))
+const cards=require('./model-cards')(nodes,connect,a=>api(a),ids=>training.forget(ids))
+let startingTraining=false
 async function api(a,user){
+ if(a.op==='cards:delete'&&startingTraining)throw Error('Wait for training to start before deleting a model.')
+ if(a.op==='train'&&cards.blocked(a.parent))throw Error('Model deletion in progress.')
  if(a.op?.startsWith('cards:'))return cards.handle(a,user)
  if(a.op==='models:configure'&&cards.busy()&&typeof a.server==='boolean')throw Error('Wait for model training and export to finish.')
 
@@ -118,7 +121,12 @@ async function api(a,user){
   const model=cards.identify(run.id)
   return model?{...run,name:model.title}:run
  }
- if(['cancel','train'].includes(a.op))return training(a)
+ if(a.op==='train'){
+  if(startingTraining)throw Error('Training is starting')
+  startingTraining=true
+  try{return await training(a)}finally{startingTraining=false}
+ }
+ if(a.op==='cancel')return training(a)
  if(a.op==='list')return Promise.all(nodes.map(async n=>({...n,...await workerStatus.list(n),name:n.name,hostLogin:hostSSH.exists(n)})))
 
  if(a.op==='host:targets')return nodes.filter(n=>n.tunnel).map(n=>({

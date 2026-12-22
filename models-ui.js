@@ -171,7 +171,7 @@ async function renderModelInventory(nodes,force=false){
     '<h3>'+esc(c.name)+'</h3>'+
     '<div class="library-base">'+esc(base||'No base selected')+(c.steps?' &middot; '+esc(String(c.steps))+' steps':'')+'</div>'+
     '<p>'+esc(c.description||'No description yet.')+'</p>'
-   const warning=failed?c.status:(!cached&&c.cached?.reason)
+   const warning=c.deleting?'Deletion incomplete. Reconnect the workers and retry deletion.':failed?c.status:(!cached&&c.cached?.reason)
    if(warning){
     const detail=document.createElement('div')
     detail.className='library-warning'
@@ -198,7 +198,8 @@ async function renderModelInventory(nodes,force=false){
     a.click()
     setTimeout(()=>URL.revokeObjectURL(a.href),10000)
    }))
-   if(c.output&&(!c.installed||c.installed.id===c.output.id)){
+   if(c.deleting)actions.replaceChildren()
+   if(!c.deleting&&c.output&&(!c.installed||c.installed.id===c.output.id)){
     const links=document.createElement('div')
     links.className='library-files'
     if(c.output.format==='gguf')links.innerHTML='<a download href="/'+esc(c.output.id)+'-Q4_0.gguf">4-bit Q4_0.gguf</a>'
@@ -217,10 +218,21 @@ async function renderModelInventory(nodes,force=false){
      actions.append(remove)
     }
     if(c.id){
-     const remove=button('Delete card',async()=>{
-      if(!confirm('Delete the card for '+c.name+' and its description for everyone? Any export links on this card will be lost. Cached models and training files will remain.'))return
-      const result=await api('cards:delete',{id:c.id})
-      if(!result.deleted)throw Error('Card deletion failed. Restart the dashboard and retry.')
+     const trained=c.run||c.installed||c.output
+     const remove=button(c.deleting?'Retry deletion':trained?'Delete model':'Delete card',async()=>{
+      const question=trained?'Permanently delete '+c.name+' for everyone? This removes its saved versions, training data, checkpoints, exports and description from Rackpilot. Shared base models and chat history are kept.':'Delete the card for '+c.name+' and its description for everyone? Cached models will remain.'
+      if(!confirm(question))return
+      remove.disabled=true
+      remove.textContent='Deleting...'
+      try{
+       const result=await api('cards:delete',{id:c.id,run:c.run})
+       if(!result.deleted)throw Error('Model deletion failed.')
+      }catch(e){
+       await refresh()
+       const status=panel.querySelector('[role=status]')
+       if(status)status.textContent=e.message
+       return
+      }
       await refresh()
      })
      remove.className='model-delete'

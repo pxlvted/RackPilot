@@ -68,6 +68,7 @@ async function transfer(target,mode,obj={},body){
      const b=Buffer.concat(chunks),line=b.indexOf(10)
      if(line<0)throw Error('Update the worker first')
      const reply=JSON.parse(b.subarray(0,line))
+     if((mode==='checkRun'||mode==='removeRun')&&!reply.cleanup&&(!reply.error||reply.error==='Invalid storage object'))throw Error('Update this worker to delete trained models.')
      if(!reply.ok)throw Error(reply.error||'Storage unavailable')
      const data=b.subarray(line+1)
      if(mode==='get'&&(data.length!==size||hash(data)!==digest))throw Error('Damaged replica')
@@ -112,6 +113,15 @@ async function put(job,name,data,meta={}){
  obj.locations=writes.filter(w=>w.status==='fulfilled').map(w=>w.value)
  if(!obj.locations.length)throw failure('Cannot save '+name+' on the selected workers. '+(writes[0]?.reason.message||'No worker available'))
  job.storageWarning=obj.locations.length<job.pins.length?'Some workers could not save '+name+'. '+writes.find(w=>w.status==='rejected').reason.message:''
+ if(old&&name!=='chat.json'){
+  const known=new Set(obj.locations.map(t=>JSON.stringify(t)))
+  obj.former=[...(old.former||[]),...old.locations].filter(t=>{
+   const key=JSON.stringify(t)
+   if(known.has(key))return false
+   known.add(key)
+   return true
+  })
+ }
  catalog[k]=obj
  try{disk.metadata('objects',catalog)}catch(e){if(old)catalog[k]=old;else delete catalog[k];throw e}
  if(old?.local&&old.hash!==obj.hash)for(const t of old.locations){
@@ -119,4 +129,31 @@ async function put(job,name,data,meta={}){
  }
  return 'workers://'+k
 }
-module.exports={autonomous,init,invalidate,put,get,objects:()=>Object.values(catalog)}
+async function deleteRuns(ids,exports,begin){
+ const work=[],keys=[]
+ for(const [key,obj] of Object.entries(catalog)){
+  if(!ids.has(obj.id)||obj.name==='chat.json')continue
+  keys.push(key)
+  for(const target of [...obj.locations,...(obj.former||[])])work.push({target,obj})
+ }
+ for(const {id,pin,target} of exports){
+  if(!ids.has(id))throw Error('Invalid export record')
+  if(!target)invalidate(pin)
+  work.push({target:target||await localFolder(pin,'models'),obj:{id,name:'exports'}})
+ }
+ for(const mode of ['checkRun','removeRun']){
+  if(mode==='removeRun')begin()
+  for(const {target,obj} of work){
+   try{await transfer(target,mode,obj)}
+   catch(e){
+    const worker=nodes.find(n=>n.pin===target.pin)
+    throw Error('Could not clean up '+(worker?.name||'a missing worker')+'. '+e.message+' Reconnect the worker and drive, then retry deletion.')
+   }
+  }
+ }
+ const next={...catalog}
+ for(const key of keys)delete next[key]
+ disk.metadata('objects',next)
+ for(const key of keys)delete catalog[key]
+}
+module.exports={deleteRuns,localFolder,autonomous,init,invalidate,put,get,objects:()=>Object.values(catalog)}

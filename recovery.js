@@ -47,5 +47,14 @@ function recover(run){
  }
  return {saved,data}
 }
+function forgetTraining(ids){
+ atomic(()=>{
+  if(ids.has(read('training')?.id)){
+   remove.run('training')
+   remove.run('corpus')
+   clearWeights.run()
+  }
+ })
+}
 function unload(){atomic(()=>remove.run('chat'))}
-module.exports={metadata:(key,value)=>atomic(()=>write(key,value)),training,recover,unload,read}
+module.exports={forgetTraining,metadata:(key,value)=>atomic(()=>write(key,value)),training,recover,unload,read}
