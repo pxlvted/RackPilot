@@ -403,7 +403,25 @@
     sshLinked:!!n.tunnel,hostLogin:!!n.hostLogin,uptimeSeconds:n.uptime,hfPipeline:n.hfPipeline,
     gpus:n.gpus?.map(({name,busy,used,total,temp})=>({name,busy,freeMiB:total-used,totalMiB:total,temp}))
    }))
-   const response=await api('assistant:ask',{revision:config.revision,agentMode,task,jsonOnly,snapshot,messages:history.slice(-48)})
+   let response,delay=2,attempt=0
+   while(active()){
+    try{
+     response=await api('assistant:ask',{revision:config.revision,agentMode,task,jsonOnly,snapshot,messages:history.slice(-48)})
+     break
+    }catch(e){
+     if(!active())return
+     if(/Permission denied|Provider settings changed|Configure your provider|Invalid conversation|Private providers require/i.test(e.message))throw e
+     status.textContent='Retry '+(++attempt)+' in '+delay+'s - '+e.message
+     await new Promise(resolve=>{
+      wake=()=>{clearTimeout(timer);wake=null;resolve()}
+      const timer=setTimeout(wake,delay*1000)
+     })
+     if(!active())return
+     delay=Math.min(60,delay*2)
+     status.textContent='Retrying provider (attempt '+attempt+')'
+    }
+   }
+   if(!active())return
    const {content,repair}=response
    jsonOnly=!!response.jsonOnly
    if(!active())return

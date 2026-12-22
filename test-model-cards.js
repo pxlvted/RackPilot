@@ -8,11 +8,13 @@ require('./model-store').configure(nodes,nodes[0],{server:true})
 const pool=require('./pool')
 const weights=Buffer.alloc(3000010,42)
 pool.get=async(id,name)=>name.endsWith('.json')?Buffer.from('{"base_model_name_or_path":"test/base","revision":"abc"}'):weights
+let unavailable=true
 const chunks=[],provider=require('node:http').createServer(async(req,res)=>{
  let body=''
  for await(const chunk of req)body+=chunk
  assert.equal(req.url,'/v1/chat/completions')
  assert.equal(JSON.parse(body).messages[1].content,'# Example')
+ if(unavailable){res.writeHead(503);res.end();return}
  res.end(JSON.stringify({choices:[{message:{content:(JSON.parse(body).messages[0].content.includes('STEPS: N')?'STEPS: 37\n':'')+'User: Hello\nAssistant: Welcome to the test. '.repeat(4)}}]}))
 })
 let fail=true,run={}
@@ -45,6 +47,9 @@ async function test(){
  await lib.handle({op:'cards:save',name:'Test',description:'# Example'})
  const card=(await lib.handle({op:'cards:list'})).cards[0]
  await lib.handle({op:'cards:train',id:card.id,description:card.description,revision:settings.revision,pin:'store',repo:'test/base',pins:['worker'],steps:1},user)
+ for(let i=0;i<150&&!card.log.some(line=>line.includes('HTTP 503'));i++)await new Promise(r=>setTimeout(r,10))
+ assert(card.log.some(line=>line.includes('HTTP 503')))
+ unavailable=false
  while(lib.busy())await new Promise(r=>setImmediate(r))
  assert.match(card.status,/Missing converter/)
  fail=false
@@ -75,6 +80,12 @@ async function test(){
   await lib.download(run.id,'Q4_0',{writeHead(){},end(b){result=b.toString()}})
   assert.equal(result,'checkpoint')
  }
+ unavailable=true
+ await lib.handle(request,user)
+ await lib.handle({op:'cards:stop',id:card.id},user)
+ while(lib.busy())await new Promise(r=>setImmediate(r))
+ assert.equal(card.status,'Stopped')
+ unavailable=false
  const manual=await require('./assistant').examples(user,card.description,settings.revision,99,false,1)
  assert.equal(manual.steps,99)
  console.log('LoRA export, retry, scratch training and downloads passed with simulated workers')

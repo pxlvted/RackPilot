@@ -148,6 +148,11 @@ async function renderModelInventory(nodes,force=false){
     detail.textContent=warning
     card.append(detail)
    }
+   if(c.status)actions.append(button('View logs',()=>showTrainingLog(c,true)))
+   if(c.preparing&&can('train')&&can('manage'))actions.append(button('Stop preparation',async()=>{
+    await api('cards:stop',{id:c.id})
+    refresh()
+   }))
    if(!c.active&&can('manage'))actions.append(button('Edit .md',()=>edit(c)))
    else actions.append(button('Read .md',()=>modal(c.name,'<pre class="brief-read">'+esc(c.description||'No description yet.')+'</pre>')))
    if(can('train')&&can('manage')&&!c.active){

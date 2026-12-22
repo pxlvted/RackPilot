@@ -73,6 +73,15 @@ async function check(){
   await p.getByText('Delete cache',{exact:true}).click()
   await p.waitForSelector('.library-card',{state:'detached'})
   assert(!cached)
+  let step=1
+  await p.route('**/api',route=>route.request().postDataJSON().op==='cards:list'
+   ?route.fulfill({json:{store:{},cards:[{id:'demo',name:'Fixture',status:'Training',active:true,log:['Step '+step+' <img>']}]}}):route.fallback())
+  await p.click('[aria-label="Refresh library"]')
+  await p.locator('.library-card').getByText('View logs').click()
+  assert.equal(await p.innerText('#log'),'Step 1 <img>')
+  step++
+  await p.waitForSelector('#log:text("Step 2")')
+  await p.keyboard.press('Escape')
   console.log('Mobile Models page, draft persistence, cancellation, card and cache deletion passed')
  }finally{await browser.close()}
 }

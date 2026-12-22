@@ -1,3 +1,27 @@
+function showTrainingLog(initial,card=false){
+ modal('Training logs - '+initial.name,'<p id="trainingState" role="status"></p><pre id="log"></pre>')
+ const output=$('log'),state=$('trainingState')
+ const open=()=>dialog.open&&output.isConnected&&!demo
+ async function update(run){
+  if(!open())return
+  try{
+   if(!run)run=card?(await api('cards:list')).cards.find(c=>c.id===initial.id):await api('progress')
+   if(!open())return
+   if(run?.id!==initial.id){state.textContent='Run no longer available';return}
+   state.textContent=[run.status,run.reason,run.storageWarning].filter(Boolean).join(' - ')
+   const lines=[...(run.log||[]),...(run.trainingLog||[])].sort()
+   const value=lines.join('\n')||('Step '+(run.step||0)+' / '+(run.steps||'?'))
+   if(value!==output.textContent){
+    const bottom=output.scrollHeight-output.scrollTop<=output.clientHeight+16
+    output.textContent=value
+    if(bottom)output.scrollTop=output.scrollHeight
+   }
+   if(!run.active)return
+  }catch{state.textContent='Reconnecting to dashboard...'}
+  if(open())setTimeout(()=>update(),2000)
+ }
+ update(initial)
+}
 const selected=new Set()
 function memoryLabel(n){
  const g=n.gpus?.[0]
@@ -35,6 +59,12 @@ function team(visible=visibleNodes(demo?samples:real)){
  $('training').hidden=!r.id||!(page==='Workloads'||(page==='Cluster'&&(r.active||demo)))
  if($('training').hidden)return
  $('training').innerHTML='<div class="row"><b>'+esc(r.name)+' · '+esc(r.status)+'</b>'+(r.active?'<button id="cancelTraining">Stop training</button>':'')+'</div><p>'+r.names.map(esc).join(' + ')+' · Step '+r.step+' / '+r.steps+(r.loss!=null?' · Loss '+r.loss.toFixed(4):'')+'</p><progress value="'+r.step+'" max="'+r.steps+'"></progress>'+(r.devices?'<p>'+esc(r.repo||'')+' '+r.devices.map(esc).join(' · ')+'</p>':'')+(r.storageWarning?'<p>'+esc(r.storageWarning)+'</p>':'')+(r.reason?'<p>'+esc(r.reason)+'</p>':'')+(r.file?'<p>Saved model</p><code>'+esc(r.file)+'</code>':'')
+ if(!demo){
+  const logs=document.createElement('button')
+  logs.textContent='View logs'
+  logs.onclick=()=>showTrainingLog(r)
+  $('training').querySelector('.row').append(logs)
+ }
  if(r.stages){
   const summary=$('training').querySelector('progress + p')
   if(summary)summary.innerHTML=esc(r.repo)+' · Automatic placement'

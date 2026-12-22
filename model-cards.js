@@ -4,7 +4,10 @@ const {randomUUID}=require('node:crypto')
 const file='model-cards.json'
 module.exports=function modelCards(nodes,connect,api){
  const cards=read(file,[])
- let busy=false,preparing
+ let busy=false,preparing,cancel
+ function record(c,message){
+  c.log=[...(c.log||[]).slice(-199),new Date().toISOString()+' '+message]
+ }
  function persist(){save(file,cards)}
  async function source(pin,fn){
   const n=nodes.find(n=>n.pin===pin)
@@ -17,15 +20,22 @@ module.exports=function modelCards(nodes,connect,api){
  }
  async function finish(c){
   busy=true
+  c.active=true
   try{
    const pool=require('./pool')
    while(true){
     const r=await api({op:'progress'})
+    if(r.id===c.run){
+     c.trainingLog=r.log
+     if(c.status!==r.status+' - '+r.step+'/'+r.steps){
+      c.status=r.status+' - '+r.step+'/'+r.steps
+      if(!r.log)record(c,c.status)
+     }
+    }
     if(r.id!==c.run||!r.active){
      if(r.id===c.run&&r.status!=='Completed')throw Error(r.reason||r.status)
      break
     }
-    c.status=r.status+' · '+r.step+'/'+r.steps
     await new Promise(resolve=>setTimeout(resolve,2500))
    }
    if(c.scratch){
@@ -36,6 +46,7 @@ module.exports=function modelCards(nodes,connect,api){
     return
    }
    c.status='Exporting GGUF'
+   record(c,c.status)
    c.retry=true
    persist()
    const config=JSON.parse(await pool.get(c.run,'adapter_config.json'))
@@ -51,12 +62,17 @@ module.exports=function modelCards(nodes,connect,api){
    c.output={id:c.run,pin:c.pin}
    c.retry=false
   }catch(e){c.status='Failed · '+e.message}
-  finally{busy=false;c.active=false;persist()}
+  finally{record(c,c.status.startsWith("Failed")?"Build failed":c.status);busy=false;c.active=false;persist()}
  }
  async function handle(a,user){
-  if(a.op==='cards:list')return {cards:cards.map(c=>c===preparing?{...c,active:true,status:'Preparing examples'}:c),store:library.settings(nodes,'')}
+  if(a.op==='cards:list')return {cards:cards.map(c=>c===preparing?{...c,active:true,preparing:!!cancel}:c),store:library.settings(nodes,'')}
   const c=cards.find(x=>x.id===a.id)
   if(a.id&&!c)throw Error('Unknown card')
+  if(a.op==='cards:stop'){
+   if(!cancel||preparing!==c)throw Error('Preparation has ended')
+   cancel.abort()
+   return {}
+  }
   if(c?.active||preparing&&c===preparing)throw Error('Model is busy')
   if(a.op==='cards:delete'){
    if(!c)throw Error('Unknown card')
@@ -89,13 +105,46 @@ module.exports=function modelCards(nodes,connect,api){
    const automatic=a.steps==null||a.steps===''
    if(!Array.isArray(a.pins)||!a.pins.length||new Set(a.pins).size!==a.pins.length||a.pins.some(pin=>!nodes.some(n=>n.pin===pin))||(!automatic&&(!Number.isInteger(a.steps)||a.steps<1||a.steps>10000)))throw Error('Check training workers and steps')
    if(a.description!==c.description)throw Error('Brief changed. Refresh before sending it.')
-   const {text,steps}=await require('./assistant').examples(user,c.description,a.revision,automatic?undefined:a.steps,!!repo,a.pins.length)
-   const run=await api({op:'train',repo:repo||undefined,pins:a.pins,steps,scratch:repo?undefined:'q4',allowCPU:a.allowCPU,name:c.name,text})
-   Object.assign(c,{active:true,pin:repo?store.pin:undefined,run:run.id,base:repo,scratch:repo?false:'q4',steps,status:'Training',retry:false})
-   persist()
-   finish(c)
+   cancel=new AbortController()
+   const {signal}=cancel
+   c.log=[]
+   delete c.trainingLog
+   c.status='Preparing examples'
+   record(c,c.status)
+   prepare().catch(e=>{
+    busy=false
+    c.status=signal.aborted?'Stopped':'Failed - '+e.message
+    record(c,signal.aborted?'Stopped':'Preparation failed')
+    try{persist()}catch{c.status='Failed - Could not save build status'}
+   }).finally(()=>{if(preparing===c){preparing=null;cancel=null}})
    return {}
-  }catch(e){busy=false;throw e}finally{preparing=null}
+   async function prepare(){
+    let examples,delay=2,count=0
+    while(!examples){
+     signal.throwIfAborted()
+     try{
+      examples=await require('./assistant').examples(user,c.description,a.revision,automatic?undefined:a.steps,!!repo,a.pins.length,signal)
+     }catch(e){
+      signal.throwIfAborted()
+      if(/Check your provider in User settings|Private providers require/.test(e.message))throw e
+      c.status='Provider failed'+(e.status?' (HTTP '+e.status+')':'')+' - retry '+(++count)+' in '+delay+'s'
+      record(c,c.status)
+      await require('node:timers/promises').setTimeout(delay*1000,null,{signal})
+      delay=Math.min(60,delay*2)
+      c.status='Preparing examples'
+     }
+    }
+    signal.throwIfAborted()
+    cancel=null
+    const {text,steps}=examples
+    c.status='Starting training'
+    record(c,c.status+' - '+steps+' steps')
+    const run=await api({op:'train',repo:repo||undefined,pins:a.pins,steps,scratch:repo?undefined:'q4',allowCPU:a.allowCPU,name:c.name,text})
+    Object.assign(c,{active:true,pin:repo?store.pin:undefined,run:run.id,base:repo,scratch:repo?false:'q4',steps,status:'Training',retry:false})
+    persist()
+    finish(c)
+   }
+  }catch(e){busy=false;preparing=null;throw e}
  }
  async function download(id,variant,res){
   const output=cards.find(c=>c.output?.id===id)?.output

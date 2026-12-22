@@ -22,7 +22,7 @@ async function json(stream){
  catch{throw Error('The service returned invalid JSON. Check the endpoint.')}
 }
 const registry=require('./assistant-tools')
-async function complete(config,admin,messages,tools){
+async function complete(config,admin,messages,tools,signal){
  const url=endpoint(config.base,admin)
  const host=url.hostname.replace(/^\[|\]$/g,'')
  const {address,family}=await dns.lookup(host,{family:admin?0:4})
@@ -31,7 +31,7 @@ async function complete(config,admin,messages,tools){
  if(config.key)headers.Authorization='Bearer '+config.key
  const data=await new Promise((resolve,reject)=>{
   const req=require('node:'+url.protocol.slice(0,-1)).request(url,{
-   method:'POST',headers,signal:AbortSignal.timeout(120000),family,autoSelectFamily:false,
+   method:'POST',headers,signal:AbortSignal.any([AbortSignal.timeout(120000),...(signal?[signal]:[])]),family,autoSelectFamily:false,
    lookup:(_host,_opts,done)=>done(null,address,family)
   },res=>{
    if(res.statusCode!==200){res.destroy();reject(Object.assign(Error('Provider returned HTTP '+res.statusCode+'. Check your API settings.'),{status:res.statusCode}));return}
@@ -156,7 +156,7 @@ module.exports=async function assistant(user,a,operations){
  return reply
 }
 
-module.exports.examples=async function(user,description,revision,steps,lora,workers){
+module.exports.examples=async function(user,description,revision,steps,lora,workers,signal){
  const config=read('assistant-'+hash(user.name)+'.json',{})
  if(!config.model||config.revision!==revision)throw Error('Check your provider in User settings and reopen training.')
  const limit=lora?100:500
@@ -167,9 +167,10 @@ module.exports.examples=async function(user,description,revision,steps,lora,work
  const {content}=await complete(config,user.admin,[
   {role:'system',content:'Write a varied training corpus of 30 realistic user requests and excellent assistant responses matching the model brief. Use plain text User: and Assistant: turns separated by blank lines. '+instruction},
   {role:'user',content:description}
- ])
+ ],undefined,signal)
  const header=/^\s*STEPS:[ \t]*([^\r\n]*)/i.exec(content)
  const text=content.slice(header?.[0].length||0).trim().slice(0,600000)
+ if(Buffer.byteLength(text)<49*workers)throw Error("Insufficient examples")
  if(steps===undefined){
   const suggested=Number(header?.[1])
   const estimate=lora?20:Math.ceil(Buffer.byteLength(text)*5/(384*workers))

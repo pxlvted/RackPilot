@@ -62,10 +62,14 @@ async function test(){
   assert.equal(requests.length,0)
   await page.click('nav [data-page=Cluster]')
   await page.click('#toggle')
-  let training=false,finished=false
+  let outage=true,training=false,finished=false
   const actions=[],text='Stars shine through nuclear fusion in their cores. '.repeat(4)
   await page.route('**/api',route=>{
    const a=route.request().postDataJSON()
+   if(a.op==='assistant:ask'&&outage){
+    outage=false
+    return route.fulfill({json:{error:'Provider timeout'}})
+   }
    if(a.op==='progress'&&training)return route.fulfill({json:{id:'run',name:'Agent test',names:['Fixture'],steps:2,step:1,active:!finished,status:finished?'Completed':'Training'}})
    if(a.op==='train'&&a.name==='Agent test'){
     training=true
@@ -79,6 +83,7 @@ async function test(){
   await page.click('#aiLaunch')
   await page.fill('#aiInput','Find star data and train')
   await page.click('#aiSend')
+  await page.waitForSelector('#aiStatus:text("Retry 1")')
   await page.waitForSelector('#aiReview')
   assert((await page.innerText('#aiReview')).includes('nuclear fusion'))
   assert.equal(actions.length,0)
@@ -265,7 +270,7 @@ async function test(){
   await page.waitForSelector('#aiFeed :text("Independent result")')
   assert.equal((await threads()).length,1)
   await page.click('nav [data-page=Cluster]')
-  await page.click('#add')
+  await page.getByRole('button',{name:'Add node',exact:true}).click()
   await page.waitForSelector('#sshHost')
   assert.equal(await page.locator('#key').count(),0)
   assert.deepEqual(errors,[])

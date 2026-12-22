@@ -2,6 +2,9 @@ const {randomUUID}=require('crypto')
 const {read}=require('./common')
 const disk=require('./recovery')
 const pool=require('./pool')
+function logStep(run,message){
+ run.log=[...(run.log||[]).slice(-199),new Date().toISOString()+' '+message]
+}
 function training(nodes,connect,probe){
  let starting=false
  let current=disk.read('training')||read('latest-training',null),control
@@ -25,6 +28,7 @@ function training(nodes,connect,probe){
     disk.training(target)
    }
    if(!target.active||target!==current)return
+   logStep(current,'Restoring step '+current.step)
    current.restored=true;current.status='Restoring from disk'
    train(current,nodes.filter(n=>current.pins.includes(n.pin)),data,saved)
   }catch(e){
@@ -44,6 +48,7 @@ function training(nodes,connect,probe){
     if(!run.active||current!==run)throw Error('Stopped')
    }
    state.storageWarning=run.storageWarning
+   logStep(state,'Step '+completed+'/'+run.steps+' saved'+(Number.isFinite(loss)?' - loss '+loss.toFixed(5):''))
    disk.training(state)
    Object.assign(saved,next)
    Object.assign(run,state)
@@ -120,6 +125,7 @@ function training(nodes,connect,probe){
    await group.done
   }catch(e){if(run.active){run.status=e.checkpoint?'Checkpoint failed':'Failed';run.reason=e.message}}
   finally{
+   if(run.active)logStep(run,run.status)
    run.active=false
    if(current===run&&run.status!=='Checkpoint failed'&&run.status!=='Stopped'){
     try{disk.training(run)}catch(e){run.status='Checkpoint failed';run.reason=e.message}
@@ -130,6 +136,7 @@ function training(nodes,connect,probe){
   if(a.op==='progress')return current||{}
   if(a.op==='cancel'){
    if(current?.active&&current.id===a.id){
+    logStep(current,'Stopped')
     disk.training({...current,active:false,status:'Stopped'})
     current.active=false;current.status='Stopped';control?.stop()
    }
@@ -144,6 +151,7 @@ function training(nodes,connect,probe){
   const data=Buffer.from(a.text||'')
   if(data.length<selected.length*49)throw Error('Provide at least 49 bytes of text per node')
   const next={id:randomUUID(),repo:a.repo,scratch:!a.repo&&a.scratch==='q4'?'q4':undefined,allowCPU:a.allowCPU===true,active:true,name:String(a.name||'Shared model').slice(0,80),pins:a.pins,names:selected.map(n=>n.name),status:'Connecting',step:0,steps:a.steps,excludedPins:nodes.filter(n=>!a.pins.includes(n.pin)).map(n=>n.pin)}
+  logStep(next,'Connecting to '+selected.length+' worker(s)')
   next.remote=true
   if(starting)throw Error('Training is starting')
   starting=true
