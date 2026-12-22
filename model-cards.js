@@ -178,7 +178,7 @@ module.exports=function modelCards(nodes,connect,api,forget=()=>{}){
   preparing=c
   try{
    const automatic=a.steps==null||a.steps===''
-   if(!Array.isArray(a.pins)||!a.pins.length||new Set(a.pins).size!==a.pins.length||a.pins.some(pin=>!nodes.some(n=>n.pin===pin))||(!automatic&&(!Number.isInteger(a.steps)||a.steps<1||a.steps>10000)))throw Error('Check training workers and steps')
+   if(!Array.isArray(a.pins)||!a.pins.length||new Set(a.pins).size!==a.pins.length||a.pins.some(pin=>!nodes.some(n=>n.pin===pin))||(!automatic&&(!Number.isInteger(a.steps)||a.steps<1||a.steps>500000)))throw Error('Check training workers and steps')
    if(a.description!==c.description)throw Error('Brief changed. Refresh before sending it.')
    cancel=new AbortController()
    const {signal}=cancel

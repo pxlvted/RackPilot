@@ -159,7 +159,7 @@ function training(nodes,connect,probe,register=()=>{}){
   if(!Array.isArray(a.pins)||new Set(a.pins).size!==a.pins.length||a.pins.length===0)throw Error('Select one or more distinct computers')
   const selected=a.pins.map(pin=>nodes.find(n=>n.pin===pin))
   if(selected.includes(undefined))throw Error('Unknown node')
-  if(!Number.isInteger(a.steps)||a.steps<1||a.steps>10000)throw Error('Use 1–10,000 steps')
+  if(!Number.isInteger(a.steps)||a.steps<1||a.steps>500000)throw Error('Use 1–500,000 steps')
   if(a.repo!==undefined&&(!/^[a-zA-Z0-9][\w.-]*\/[a-zA-Z0-9][\w.-]*$/.test(a.repo)||a.repo.length>160||a.repo.includes('..')))throw Error('Use a Hugging Face owner/model ID')
   const data=Buffer.from(a.text||'')
   if(data.length<selected.length*49)throw Error('Provide at least 49 bytes of text per node')

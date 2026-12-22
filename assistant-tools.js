@@ -80,7 +80,7 @@ const fields={
  storage:{type:'object',required:['locations'],properties:{locations:{type:'object',additionalProperties:{type:'object',required:['drive','folder'],properties:{drive:{type:'string'},folder:{type:'string'}}}}}},
  repo:{type:'string',description:'owner/model'},temperature:{type:'number',minimum:0,maximum:2}
 }
-for(const [name,min,max] of [['steps',1,10000],['port',1,65535],['maxTokens',1,1024],['length',1,100],['offset',0,10000000]])
+for(const [name,min,max] of [['steps',1,500000],['port',1,65535],['maxTokens',1,1024],['length',1,100],['offset',0,10000000]])
  fields[name]={type:'integer',minimum:min,maximum:max}
 function operations(base){
  const extra=['cluster:health','cluster:capacity','cluster:jobs','cluster:find','disk:summary']

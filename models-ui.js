@@ -93,7 +93,7 @@ async function renderModelInventory(nodes,force=false){
    const chosenBase=()=>fixed?base:$('cardBase').value.trim()
    modal((parent?'Fine-tune ':'Train ')+c.name,'<p>Your saved Description.md will be sent to <strong>'+esc(settings.model)+'</strong> at '+esc(settings.base)+' to generate examples. Provider charges may apply.</p>'+
     (fixed?'<p>Base · '+esc(parent?c.name:base)+'</p>':'<label>Hugging Face base model (optional)<input id="cardBase" list="cardBases" placeholder="Leave blank to train from scratch"></label><datalist id="cardBases">'+rows.map(r=>'<option value="'+esc(r.repo)+'"></option>').join('')+'</datalist>')+
-    '<label>Training steps<input type="number" id="cardSteps" min="1" max="10000" placeholder="Automatic (assistant)"></label><b>Training workers</b>'+
+    '<label>Training steps<input type="number" id="cardSteps" min="1" max="500000" placeholder="Automatic (assistant)"></label><b>Training workers</b>'+
     (workers.map(n=>'<label class="model-cpu"><input type="checkbox" name="compute" value="'+esc(n.pin)+'" '+(workers.length===1?'checked':'')+'>'+esc(n.name)+' '+esc(memoryLabel(n))+'</label>').join('')||'<p>No idle workers available.</p>')+
     '<label class="model-cpu"><input type="checkbox" id="cardCpu">Allow CPU fallback</label><p id="cardMode"></p>',parent?'Fine-tune':'Generate & train',async()=>{
      const pins=[...$('body').querySelectorAll('[name=compute]:checked')].map(el=>el.value)
