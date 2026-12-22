@@ -15,22 +15,34 @@ class LanguageModel(nn.Module):
         return self.output(self.rnn(self.embedding(x))[0])
 
 def pack(tensor):
-    return base64.b64encode(bytes(tensor.detach().cpu().contiguous().view(torch.uint8).tolist())).decode()
+    t = tensor.detach().cpu().contiguous()
+    try:
+        raw = t.numpy().tobytes()
+    except RuntimeError:
+        # Standalone GRU installations may have PyTorch without NumPy.
+        raw = bytes(t.view(torch.uint8).flatten().tolist())
+    return base64.b64encode(raw).decode()
 
 def unpack(value, device):
     return torch.frombuffer(bytearray(base64.b64decode(value)), dtype=torch.float32).to(device)
 
 def worker():
     device = 'cuda' if torch.cuda.is_available() else 'cpu'
-    model = LanguageModel().to(device)
-    params = list(model.parameters())
+    scratch = False
     opt = None
     for line in sys.stdin:
         msg = json.loads(line)
         if msg['op'] == 'init':
-            result = {'device': torch.cuda.get_device_name() if device == 'cuda' else 'CPU'}
+            scratch = msg.get('scratch') == 'q4'
+            if scratch:
+                from scratch import ScratchModel, token_ids, gguf
+                model = ScratchModel().to(device)
+            else:
+                model = LanguageModel().to(device)
+            params = list(model.parameters())
+            result = {'scratch': scratch, 'device': torch.cuda.get_device_name() if device == 'cuda' else 'CPU'}
             if msg['leader']:
-                opt = torch.optim.AdamW(params, lr=0.005)
+                opt = torch.optim.AdamW(params, lr=0.001 if scratch else 0.005)
                 if msg.get('resume'):
                     saved=msg['resume']
                     nn.utils.vector_to_parameters(unpack(saved['weights'],device),params)
@@ -43,7 +55,10 @@ def worker():
             nn.utils.vector_to_parameters(unpack(msg['weights'], device), params)
             model.zero_grad(set_to_none=True)
             data = torch.tensor(msg['data'], dtype=torch.long, device=device)
-            loss = nn.functional.cross_entropy(model(data[:, :-1]).reshape(-1, 256), data[:, 1:].reshape(-1))
+            if scratch:
+                data = token_ids(data)
+            logits = model(data[:, :-1])
+            loss = nn.functional.cross_entropy(logits.flatten(0, 1), data[:, 1:].reshape(-1))
             loss.backward()
             result = {'loss': loss.item(), 'gradient': pack(torch.cat([p.grad.flatten() for p in params]))}
         elif msg['op'] == 'update':
@@ -56,6 +71,8 @@ def worker():
                       'moments':[dict(step=int(opt.state[p]['step'].item()),
                                       m=pack(opt.state[p]['exp_avg'].flatten()),
                                       v=pack(opt.state[p]['exp_avg_sq'].flatten())) for p in params]}
+        elif msg['op'] == 'save' and scratch:
+            result = {'checkpoint': base64.b64encode(gguf(model)).decode()}
         elif msg['op'] == 'save':
             buf = io.BytesIO()
             torch.save(model.cpu().state_dict(), buf)

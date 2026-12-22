@@ -29,7 +29,7 @@ function source(publicKey,reinstall=!!publicKey){
   'setup-ai.cjs':read('setup-ai.cjs').replace('__AGENT__',Buffer.from("require('./agent.js')").toString('base64'))
     .replace('__REQ__',Buffer.from(read('requirements-hf.txt')).toString('base64'))
  }
- for(const file of ['model-library.js','model_library.py','vault.js','common.js','agent.js','bandwidth.js','rack_bandwidth.py','solo-training.js','resumable-worker.js','receive-update.js','worker-version.json','storage.js','inventory.js','hf_worker.py','snapshot.py','trainer.py'])files[file]=read(file)
+ for(const file of ['model-library.js','model_library.py','vault.js','common.js','agent.js','bandwidth.js','rack_bandwidth.py','solo-training.js','resumable-worker.js','receive-update.js','worker-version.json','storage.js','inventory.js','hf_worker.py','snapshot.py','scratch.py','trainer.py'])files[file]=read(file)
  if(publicKey){
   if(!/^ssh-ed25519 [A-Za-z0-9+/=]+$/.test(publicKey))throw Error('Invalid controller key')
   files['setup-ai.cjs']=files['setup-ai.cjs'].replace("process.env.RACK_SERVICE='1'","process.env.BIND='127.0.0.1'\nprocess.env.RACK_SERVICE='1'")

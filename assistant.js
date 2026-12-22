@@ -156,12 +156,24 @@ module.exports=async function assistant(user,a,operations){
  return reply
 }
 
-module.exports.examples=async function(user,description,revision){
+module.exports.examples=async function(user,description,revision,steps,lora,workers){
  const config=read('assistant-'+hash(user.name)+'.json',{})
  if(!config.model||config.revision!==revision)throw Error('Check your provider in User settings and reopen training.')
+ const limit=lora?100:500
+ const task=lora?'LoRA fine-tuning':'a randomly initialized 400K parameter byte Transformer with 384 bytes per worker per step'
+ const instruction=steps===undefined
+  ?`Choose a suitable step count for ${task} on ${workers} worker(s). Start with exactly "STEPS: N" on its own line (integer 1 to ${limit}), then return only training examples.`
+  :'Return only training examples.'
  const {content}=await complete(config,user.admin,[
-  {role:'system',content:'Write a varied training corpus of 30 realistic user requests and excellent assistant responses matching the model brief. Use plain text User: and Assistant: turns separated by blank lines. Return only training examples.'},
+  {role:'system',content:'Write a varied training corpus of 30 realistic user requests and excellent assistant responses matching the model brief. Use plain text User: and Assistant: turns separated by blank lines. '+instruction},
   {role:'user',content:description}
  ])
- return content.slice(0,600000)
+ const header=/^\s*STEPS:[ \t]*([^\r\n]*)/i.exec(content)
+ const text=content.slice(header?.[0].length||0).trim().slice(0,600000)
+ if(steps===undefined){
+  const suggested=Number(header?.[1])
+  const estimate=lora?20:Math.ceil(Buffer.byteLength(text)*5/(384*workers))
+  steps=Number.isInteger(suggested)&&suggested>=1&&suggested<=limit?suggested:Math.min(limit,Math.max(20,estimate))
+ }
+ return {text,steps}
 }

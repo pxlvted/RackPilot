@@ -42,6 +42,8 @@ async function check(){
   await p.waitForSelector('#cardBase')
   assert(await p.locator('#cardBase').evaluate(el=>!el.required&&el.validity.valid))
   assert.match(await p.innerText('#cardMode'),/from scratch/)
+  assert.match(await p.innerText('#cardMode'),/4-bit GGUF/)
+  assert(await p.locator('#cardSteps').evaluate(el=>!el.required&&!el.value&&el.validity.valid))
   await p.fill('#cardBase','test/base')
   assert.match(await p.innerText('#cardMode'),/LoRA/)
   await p.reload()

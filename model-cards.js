@@ -29,8 +29,9 @@ module.exports=function modelCards(nodes,connect,api){
     await new Promise(resolve=>setTimeout(resolve,2500))
    }
    if(c.scratch){
-    if(!pool.objects().some(o=>o.id===c.run&&o.name==='model.pt'))throw Error('Missing trained model')
-    c.output={id:c.run,format:'pt'}
+    const format=c.scratch==='q4'?'gguf':'pt'
+    if(!pool.objects().some(o=>o.id===c.run&&o.name==='model.'+format))throw Error('Missing trained model')
+    c.output={id:c.run,format}
     c.status='Ready'
     return
    }
@@ -78,11 +79,12 @@ module.exports=function modelCards(nodes,connect,api){
   busy=true
   preparing=c
   try{
-   if(!Array.isArray(a.pins)||!a.pins.length||new Set(a.pins).size!==a.pins.length||a.pins.some(pin=>!nodes.some(n=>n.pin===pin))||!Number.isInteger(a.steps)||a.steps<1||a.steps>10000)throw Error('Check training workers and steps')
+   const automatic=a.steps==null||a.steps===''
+   if(!Array.isArray(a.pins)||!a.pins.length||new Set(a.pins).size!==a.pins.length||a.pins.some(pin=>!nodes.some(n=>n.pin===pin))||(!automatic&&(!Number.isInteger(a.steps)||a.steps<1||a.steps>10000)))throw Error('Check training workers and steps')
    if(a.description!==c.description)throw Error('Brief changed. Refresh before sending it.')
-   const text=await require('./assistant').examples(user,c.description,a.revision)
-   const run=await api({op:'train',repo:repo||undefined,pins:a.pins,steps:a.steps,allowCPU:a.allowCPU,name:c.name,text})
-   Object.assign(c,{active:true,pin:repo?store.pin:undefined,run:run.id,base:repo,scratch:!repo,status:'Training',retry:false})
+   const {text,steps}=await require('./assistant').examples(user,c.description,a.revision,automatic?undefined:a.steps,!!repo,a.pins.length)
+   const run=await api({op:'train',repo:repo||undefined,pins:a.pins,steps,scratch:repo?undefined:'q4',allowCPU:a.allowCPU,name:c.name,text})
+   Object.assign(c,{active:true,pin:repo?store.pin:undefined,run:run.id,base:repo,scratch:repo?false:'q4',steps,status:'Training',retry:false})
    persist()
    finish(c)
    return {}
@@ -91,13 +93,13 @@ module.exports=function modelCards(nodes,connect,api){
  async function download(id,variant,res){
   const output=cards.find(c=>c.output?.id===id)?.output
   if(!output)throw Error('Unknown export')
-  if(output.format==='pt'){
-   if(variant!=='pt')throw Error('Unknown format')
-   const data=await require('./pool').get(id,'model.pt')
-   res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Length':data.length,'Content-Disposition':'attachment; filename="'+id+'.pt"'})
+  if(output.format==='pt'||output.format==='gguf'){
+   if(variant!==(output.format==='pt'?'pt':'Q4_0'))throw Error('Unknown format')
+   const data=await require('./pool').get(id,'model.'+output.format)
+   res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Length':data.length,'Content-Disposition':'attachment; filename="'+id+(output.format==='pt'?'.pt':'-Q4_0.gguf')+'"'})
    return res.end(data)
   }
-  if(variant==='pt')throw Error('Unknown format')
+  if(variant==='pt'||variant==='Q4_0')throw Error('Unknown format')
   await source(output.pin,async send=>{
    const {size}=await send({op:'artifact',id,variant})
    if(!Number.isSafeInteger(size)||size<=4)throw Error('Missing file')

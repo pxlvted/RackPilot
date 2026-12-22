@@ -78,7 +78,8 @@ function training(nodes,connect,probe){
    const corpus=pool.objects().find(o=>o.id===run.id&&o.name==='corpus.txt')
    if(run.pins.some(pin=>!corpus?.locations.some(t=>t.pin===pin)))run.dataFile=await pool.put(run,'corpus.txt',data)
    if(run.repo)return require('./finetune')(run,workers,data,pool,saved,ctl,commit,solo)
-   const ready=await Promise.all(workers.map((send,i)=>send({op:'init',leader:i===0,resume:i===0?saved.gru:undefined})))
+   const ready=await Promise.all(workers.map((send,i)=>send({op:'init',scratch:run.scratch,leader:i===0,resume:i===0?saved.gru:undefined})))
+   if(run.scratch&&ready.some(r=>!r.scratch))throw Error('Update all selected workers for scratch GGUF training.')
    run.devices=ready.map(r=>r.device)
    let weights=ready[0].weights
    ctl.ready();run.status='Training'
@@ -107,7 +108,9 @@ function training(nodes,connect,probe){
    }
    const {checkpoint}=await workers[0]({op:'save'})
    if(!run.active)return
-   const file=await pool.put(run,'model.pt',Buffer.from(checkpoint,'base64'))
+   const bytes=Buffer.from(checkpoint,'base64')
+   if(run.scratch&&bytes.toString('ascii',0,4)!=='GGUF')throw Error('Invalid scratch GGUF')
+   const file=await pool.put(run,run.scratch?'model.gguf':'model.pt',bytes)
    if(!run.active)return
    run.file=file;run.status='Completed'
   }
@@ -140,7 +143,7 @@ function training(nodes,connect,probe){
   if(a.repo!==undefined&&(!/^[a-zA-Z0-9][\w.-]*\/[a-zA-Z0-9][\w.-]*$/.test(a.repo)||a.repo.length>160||a.repo.includes('..')))throw Error('Use a Hugging Face owner/model ID')
   const data=Buffer.from(a.text||'')
   if(data.length<selected.length*49)throw Error('Provide at least 49 bytes of text per node')
-  const next={id:randomUUID(),repo:a.repo,allowCPU:a.allowCPU===true,active:true,name:String(a.name||'Shared model').slice(0,80),pins:a.pins,names:selected.map(n=>n.name),status:'Connecting',step:0,steps:a.steps,excludedPins:nodes.filter(n=>!a.pins.includes(n.pin)).map(n=>n.pin)}
+  const next={id:randomUUID(),repo:a.repo,scratch:!a.repo&&a.scratch==='q4'?'q4':undefined,allowCPU:a.allowCPU===true,active:true,name:String(a.name||'Shared model').slice(0,80),pins:a.pins,names:selected.map(n=>n.name),status:'Connecting',step:0,steps:a.steps,excludedPins:nodes.filter(n=>!a.pins.includes(n.pin)).map(n=>n.pin)}
   next.remote=true
   if(starting)throw Error('Training is starting')
   starting=true

@@ -15,7 +15,7 @@ async function serve(stream,a){
   const dir=await volume(a,a.mode==='put'||a.mode==='probe')
   if(a.mode==='probe')return stream.end('{"ok":true}\n')
   if(!/^[a-f0-9]{64}$/.test(a.hash)||!/^[a-f0-9-]{36}$/.test(a.id)||
-    !['base.part','base.json','corpus.txt','model.pt','adapter_model.safetensors','adapter_config.json','checkpoint.json','chat.json'].includes(a.name))
+    !['base.part','base.json','corpus.txt','model.pt','model.gguf','adapter_model.safetensors','adapter_config.json','checkpoint.json','chat.json'].includes(a.name))
    throw Error('Invalid storage object')
   const file=path.join(dir,a.id+'-'+a.hash+'-'+a.name)
   if(a.mode==='put'){

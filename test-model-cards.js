@@ -13,7 +13,7 @@ const chunks=[],provider=require('node:http').createServer(async(req,res)=>{
  for await(const chunk of req)body+=chunk
  assert.equal(req.url,'/v1/chat/completions')
  assert.equal(JSON.parse(body).messages[1].content,'# Example')
- res.end(JSON.stringify({choices:[{message:{content:'User: Hello\nAssistant: Welcome to the test. '.repeat(4)}}]}))
+ res.end(JSON.stringify({choices:[{message:{content:(JSON.parse(body).messages[0].content.includes('STEPS: N')?'STEPS: 37\n':'')+'User: Hello\nAssistant: Welcome to the test. '.repeat(4)}}]}))
 })
 let fail=true,run={}
 require('./channel')
@@ -38,8 +38,9 @@ async function test(){
  const lib=require('./model-cards')(nodes,null,async a=>{
   if(a.op==='progress')return run
   assert.equal(a.op,'train')
-  assert.match(a.text,/User: Hello/)
-  return run={id:randomUUID(),repo:a.repo,status:'Completed',active:false}
+  assert.match(a.text,/^User: Hello/)
+  assert.equal(a.scratch,a.repo?undefined:'q4')
+  return run={id:randomUUID(),repo:a.repo,steps:a.steps,status:'Completed',active:false}
  })
  await lib.handle({op:'cards:save',name:'Test',description:'# Example'})
  const card=(await lib.handle({op:'cards:list'})).cards[0]
@@ -54,25 +55,28 @@ async function test(){
  await lib.download(card.output.id,'F16',Object.assign(new Writable({write(b,e,cb){data+=b;cb()}}),{writeHead(){}}))
  assert.equal(data,'GGUFtest')
  require('./model-store').configure(nodes,nodes[0],{server:false})
- pool.objects=()=>[{id:run.id,name:'model.pt'}]
+ pool.objects=()=>[{id:run.id,name:'model.gguf'}]
  pool.get=async(id,name)=>{
   assert.equal(id,run.id)
-  assert.equal(name,'model.pt')
+  assert.equal(name,'model.gguf')
   return Buffer.from('checkpoint')
  }
  const request={op:'cards:train',id:card.id,description:card.description,revision:settings.revision,pins:['worker'],steps:1}
  await assert.rejects(lib.handle({...request,repo:'bad'},user),/owner/)
  for(const repo of [undefined,'','  ']){
-  await lib.handle({...request,repo},user)
+  await lib.handle({...request,repo,steps:repo===undefined?1:undefined},user)
   while(lib.busy())await new Promise(r=>setImmediate(r))
   assert.equal(run.repo,undefined)
+  assert.equal(run.steps,repo===undefined?1:37)
   assert.equal(card.status,'Ready')
-  assert.deepEqual(card.output,{id:run.id,format:'pt'})
+  assert.deepEqual(card.output,{id:run.id,format:'gguf'})
   await assert.rejects(lib.download(run.id,'F16'),/format/)
   let result
-  await lib.download(run.id,'pt',{writeHead(){},end(b){result=b.toString()}})
+  await lib.download(run.id,'Q4_0',{writeHead(){},end(b){result=b.toString()}})
   assert.equal(result,'checkpoint')
  }
+ const manual=await require('./assistant').examples(user,card.description,settings.revision,99,false,1)
+ assert.equal(manual.steps,99)
  console.log('LoRA export, retry, scratch training and downloads passed with simulated workers')
 }
 provider.listen(0,'127.0.0.1',()=>test().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>provider.close()))

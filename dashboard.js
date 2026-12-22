@@ -189,7 +189,7 @@ const server=http.createServer(async(req,res)=>{
  const b=Buffer.concat(chunks).toString()
  res.end(JSON.stringify(await accounts.dispatch(req,res,JSON.parse(b),api)))}catch(e){res.end(JSON.stringify({error:e.message}))}return
  }
- const artifact=/^\/([a-f0-9-]{36})(?:-(F16|Q4_K_M|Q8_0)\.gguf|\.pt)$/.exec(req.url)
+ const artifact=/^\/([a-f0-9-]{36})(?:-(F16|Q4_K_M|Q8_0|Q4_0)\.gguf|\.pt)$/.exec(req.url)
  if(artifact&&req.method==='GET'){
   const s=accounts.session(req)
   if(!s||!accounts.can(s,'models')){res.writeHead(403);return res.end()}

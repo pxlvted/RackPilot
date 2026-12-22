@@ -5,7 +5,7 @@ function add(p){
  for(const f of fs.readdirSync(p))if(!['test','tests','examples','.github'].includes(f))add(p+'/'+f)
  }else if(/\.py$|\.js$|\.json$|LICENSE|COPYING|\.cjs$/.test(p))files[p]=fs.readFileSync(p,'base64')
 }
-add('receive-update.js');add('model-library.js');add('model_library.py');add('vault.js');add('common.js');add('solo-training.js');add('resumable-worker.js');add('bandwidth.js');add('rack_bandwidth.py');add('agent.js');add('storage.js');add('inventory.js');add('snapshot.py');add('trainer.py');add('hf_worker.py')
+add('receive-update.js');add('model-library.js');add('model_library.py');add('vault.js');add('common.js');add('solo-training.js');add('resumable-worker.js');add('bandwidth.js');add('rack_bandwidth.py');add('agent.js');add('storage.js');add('inventory.js');add('snapshot.py');add('scratch.py');add('trainer.py');add('hf_worker.py')
 for(const dep of ['ssh2','systeminformation','asn1','bcrypt-pbkdf','safer-buffer','tweetnacl'])add('node_modules/'+dep)
 const version=crypto.createHash('sha256').update(JSON.stringify(files)).digest('hex').slice(0,16)
 fs.writeFileSync('worker-version.json',JSON.stringify(version))
