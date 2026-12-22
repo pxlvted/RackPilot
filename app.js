@@ -101,7 +101,7 @@ function render(record=false){ showChat()
  document.body.classList.toggle('demo',demo)
  $('intro').textContent={
   Cluster:'',Workloads:'Monitor training and view the latest job on each node.',
-  Models:'Choose a node to browse downloads or configure shared model storage.',
+  Models:'Manage model files and training briefs.',
   Terminal:'Open a host shell using the saved SSH login, even when the worker is offline.',
   Assistant:demo?'Exit demo to use the assistant.':'Tasks continue while you browse other dashboard tabs.',
   Chat:demo?'Chat requires live nodes. Exit demo to use your own cluster.':'Host a model and chat with it across your selected nodes.'
@@ -129,7 +129,7 @@ function render(record=false){ showChat()
  const grid=$('grid')
  const assistant=page==='Assistant'
  $('aiPanel').hidden=!assistant
- grid.hidden=page==='Chat'||assistant
+ grid.hidden=page==='Chat'||assistant||page==='Models'
  renderModelInventory(page==='Models'&&!demo&&can('models')?all:[])
  document.querySelector('main>.toolbar').hidden=grid.hidden||!all.length||(page==='Workloads'&&!filtered&&!all.some(n=>n.job))
  if(grid.hidden)return

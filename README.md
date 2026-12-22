@@ -226,6 +226,18 @@ On each server, open **… → Storage** to change the local folders. By default
 
 Recovery needs at least one reachable worker with each required file. A single server has no independent backup. Existing files remain in place. Older adapter and checkpoint records can still be read when their original servers are available. Missing base model caches may require another Hugging Face download.
 
+## Model cards and GGUF exports
+
+Open **Models** in live mode. **Storage** selects the paired worker that holds base models and finished exports. **Download model** takes a Hugging Face owner/model ID. Workers borrow the pinned base as needed. The page lists this library and saved cards. It does not scan or migrate other caches.
+
+1. Choose **New model** to save a named draft, or **Edit .md** on a downloaded model. Describe the audience, behavior and tone and include sample requests and ideal replies. **Download .md** saves a copy. Card metadata and Markdown are shared with model readers and kept in the controller profile.
+2. Configure an OpenAI-compatible Chat Completions provider in **User settings**. **Train & export** requires both model management and training permissions. Choose a supported unquantized base, steps and idle workers. **Generate & train** sends the saved brief to that provider for a small synthetic training corpus. Check provider terms, fees and data sensitivity. The provider receives the brief and generates examples. Rackpilot fine-tunes a fresh LoRA adapter locally. Results depend on the examples and base model. Review the output before using it.
+3. Check training in **Workloads**. After training, the storage worker merges the adapter into the pinned base and builds F16, Q4_K_M and Q8_0 files in the Model weights folder under rackpilot-exports/<run-id>. Download them from the card. Rackpilot Chat still uses supported safetensors and adapters. Training files remain on compute workers. Keep them available for **Retry export** if conversion fails. A new successful run replaces the download links on the card and leaves earlier files on disk.
+
+### Storage server prerequisites
+
+Update the worker program separately. Install a trusted llama.cpp checkout on the storage worker under /opt/llama.cpp or set RACK_LLAMA_CPP in the service environment to its absolute directory. Provide convert_hf_to_gguf.py with its Python dependencies in the worker interpreter and a matching llama-quantize binary on PATH or in build/bin. For containers these must be accessible inside the container. The Rackpilot updater does not install these tools. Allow CPU RAM for the full base and disk space for the base, merged weights, and three exports. Conversion uses the storage worker even when it was not selected for training.
+
 ## Server model library
 
 Use **Update all workers** to install the model library on existing workers. Open the box icon on a server card or choose **… → Models**. The list covers Hugging Face repositories in that worker's current Model weights cache. Each size counts regular files in the repository directory including shared blobs once, skipping symlinks. Incomplete downloads and older revisions can take up space. The totals exclude training outputs, chat, temporary files, unrelated directories and external model managers.

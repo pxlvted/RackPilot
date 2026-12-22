@@ -12,17 +12,21 @@ async function test(){
    document.body.insertAdjacentHTML('afterbegin','<main><section class="toolbar"></section></main>')
    window.$=id=>document.getElementById(id)
    window.esc=s=>s.replaceAll('<','&lt;')
-   const model={repo:'sample/tiny',revisions:['abc']}
-   window.api=async(op,{pin})=>{
-    if(pin==='Down')throw Error('Unavailable')
-    return {rows:pin==='Client'?[]:[model,{repo:'partial',revisions:[]}],shared:[model]}
+   window.can=()=>true
+   window.page='Models'
+   window.demo=false
+   window.api=async(op,{pin}={})=>{
+    if(op==='cards:list')return {cards:[{id:'1',name:'Draft',description:'<img src=x>'}],store:{pin:'Library',name:'Library'}}
+    assertPin(pin)
+    return {rows:[{repo:'sample/tiny',revisions:['abc'],bytes:512}]}
    }
-   await renderModelInventory(['Library','Client','Backup','Down','Offline'].map(name=>({name,pin:name,online:name!=='Offline'})))
+   function assertPin(pin){if(pin!=='Library')throw Error('Wrong server')}
+   await renderModelInventory(['Library','Client'].map(pin=>({name:pin,pin,online:true})))
   })
-  assert.deepEqual(await p.locator('#modelInventory .model-row').allTextContents(),['sample/tinyStored on Backup, Library'])
-  assert.match(await p.locator('#modelInventory').innerText(),/Cache unavailable · Down/)
-  assert.match(await p.locator('#modelInventory').innerText(),/Offline · Offline/)
-  await p.evaluate(()=>renderModelInventory([]))
+  assert.deepEqual(await p.locator('.library-card h3').allTextContents(),['Draft','sample/tiny'])
+  assert.equal(await p.locator('.library-card img').count(),0)
+  assert.equal(await p.locator('#modelInventory').evaluate(el=>el.scrollWidth<=el.clientWidth),true)
+  await p.evaluate(()=>{window.page='Cluster';return renderModelInventory([])})
   assert.equal(await p.locator('#modelInventory').count(),0)
   await p.evaluate(()=>{
    window.can=()=>true

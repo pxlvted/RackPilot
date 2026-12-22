@@ -87,9 +87,79 @@ def download(repo,revision=None,progress=True):
 
     return info.sha
 
+VARIANTS = ('F16', 'Q4_K_M', 'Q8_0')
+
+def export_path(run):
+    if not re.fullmatch('[a-f0-9-]{36}', run):
+        raise ValueError('Invalid export ID')
+    parent = ROOT/'rackpilot-exports'
+    parent.mkdir(mode=0o700, exist_ok=True)
+    if not regular_dir(parent) or os.path.ismount(parent):
+        raise ValueError('Unsafe export folder')
+    return parent/run
+
+def artifacts(folder):
+    if not folder.exists():
+        return {}
+    if not regular_dir(folder) or os.path.ismount(folder):
+        raise ValueError('Unsafe export')
+    result = {}
+    for variant in VARIANTS:
+        path = folder/(variant+'.gguf')
+        if path.is_symlink() or not path.is_file() or path.stat().st_size < 24:
+            raise ValueError('Incomplete GGUF export')
+        with path.open('rb') as f:
+            if f.read(4) != b'GGUF':
+                raise ValueError('Invalid GGUF output')
+        result[variant] = path
+    return result
+
+def convert(snap, adapter, dest):
+    import subprocess, tempfile
+    base = Path(os.environ.get('RACK_LLAMA_CPP','/opt/llama.cpp'))
+    converter = base/'convert_hf_to_gguf.py'
+    quantize = shutil.which('llama-quantize') or str(base/'build'/'bin'/('llama-quantize.exe' if os.name=='nt' else 'llama-quantize'))
+    if not converter.is_file() or not Path(quantize).is_file():
+        raise ValueError('Install llama.cpp converter and llama-quantize on model storage. Check RACK_LLAMA_CPP.')
+    import torch
+    from safetensors.torch import load
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+    opts = dict(local_files_only=True, trust_remote_code=False)
+    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp, torch.no_grad():
+        merged = Path(tmp)/'merged'
+        out = Path(tmp)/'output'
+        out.mkdir()
+        model = AutoModelForCausalLM.from_pretrained(snap, use_safetensors=True, dtype=torch.float16, **opts)
+        weights = load(bytes(adapter))
+        for i, layer in enumerate(model.model.layers):
+            for name in ('q_proj','v_proj'):
+                key = f'base_model.model.model.layers.{i}.self_attn.{name}.lora_'
+                a, b = weights.pop(key+'A.weight'), weights.pop(key+'B.weight')
+                target = getattr(layer.self_attn,name).weight
+                if a.shape != (8,target.shape[1]) or b.shape != (target.shape[0],8):
+                    raise ValueError('Invalid adapter dimensions')
+                # Match hf_worker.Adapter.forward (alpha 16, rank 8).
+                target.copy_(target.float().addmm(b.float(),a.float(),alpha=2))
+        if weights:
+            raise ValueError('Unexpected adapter layers')
+        model.save_pretrained(merged)
+        AutoTokenizer.from_pretrained(snap, **opts).save_pretrained(merged)
+        del model, layer, target
+        full = out/'F16.gguf'
+        def invoke(args, stage):
+            result = subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if result.returncode:
+                raise ValueError(stage+' failed. Check llama.cpp dependencies, model compatibility and disk space.')
+        invoke([sys.executable,converter,merged,'--outfile',full,'--outtype','f16'],'F16 conversion')
+        for variant in VARIANTS[1:]:
+            invoke([quantize,full,out/(variant+'.gguf'),variant],variant)
+        artifacts(out)
+        out.rename(dest)
+
 def serve():
     # Only files in the selected, validated snapshot may cross the SSH channel.
     files={}
+    adapter=bytearray()
     for line in sys.stdin:
         m=json.loads(line)
         if m['op']=='resolve':
@@ -115,6 +185,18 @@ def serve():
                     raise ValueError('Unsafe model file')
                 files[p.name]=real
             result=dict(revision=revision,files={k:p.stat().st_size for k,p in files.items()})
+        elif m['op']=='adapter':
+            import base64
+            adapter.extend(base64.b64decode(m['data'],validate=True))
+            result={}
+        elif m['op']=='convert':
+            convert(snap,adapter,export_path(m['id']))
+            result=dict(ready=True)
+        elif m['op']=='artifact':
+            files=artifacts(export_path(m['id']))
+            result=dict(ready=bool(files))
+            if m.get('variant') in files:
+                result['size']=files[m['variant']].stat().st_size
         elif m['op']=='read':
             import base64
             with files[m['name']].open('rb') as f:

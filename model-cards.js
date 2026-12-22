@@ -1,0 +1,103 @@
+﻿const {read,save}=require('./common')
+const library=require('./model-store')
+const {randomUUID}=require('node:crypto')
+const file='model-cards.json'
+module.exports=function modelCards(nodes,connect,api){
+ const cards=read(file,[])
+ let busy=false,preparing
+ function persist(){save(file,cards)}
+ async function source(pin,fn){
+  const n=nodes.find(n=>n.pin===pin)
+  if(!n)throw Error('Model storage server unavailable')
+  const sessions=new Set()
+  try{
+   const send=await require('./channel')(n,{active:true,repo:true},connect,sessions,null,'source')
+   return await fn(send)
+  }finally{for(const c of sessions)c.end()}
+ }
+ async function finish(c){
+  busy=true
+  try{
+   const pool=require('./pool')
+   while(true){
+    const r=await api({op:'progress'})
+    if(r.id!==c.run||!r.active){
+     if(r.id===c.run&&r.status!=='Completed')throw Error(r.reason||r.status)
+     break
+    }
+    c.status=r.status+' · '+r.step+'/'+r.steps
+    await new Promise(resolve=>setTimeout(resolve,2500))
+   }
+   c.status='Exporting GGUF'
+   c.retry=true
+   persist()
+   const config=JSON.parse(await pool.get(c.run,'adapter_config.json'))
+   const weights=await pool.get(c.run,'adapter_model.safetensors')
+   await source(c.pin,async send=>{
+    if((await send({op:'artifact',id:c.run})).ready)return
+    await send({op:'resolve',repo:config.base_model_name_or_path,revision:config.revision})
+    for(let i=0;i<weights.length;i+=3000000)
+     await send({op:'adapter',data:weights.subarray(i,i+3000000).toString('base64')})
+    if(!(await send({op:'convert',id:c.run})).ready)throw Error('Incomplete export')
+   })
+   c.status='Ready'
+   c.output={id:c.run,pin:c.pin}
+   c.retry=false
+  }catch(e){c.status='Failed · '+e.message}
+  finally{busy=false;c.active=false;persist()}
+ }
+ async function handle(a,user){
+  if(a.op==='cards:list')return {cards:cards.map(c=>c===preparing?{...c,active:true,status:'Preparing examples'}:c),store:library.settings(nodes,'')}
+  const c=cards.find(x=>x.id===a.id)
+  if(a.id&&!c)throw Error('Unknown card')
+  if(c?.active||preparing&&c===preparing)throw Error('Model is busy')
+  if(a.op==='cards:save'){
+   const {name,description,repo=''}=a
+   if(typeof name!=='string'||!name.trim()||name.length>80||typeof description!=='string'||description.length>32000)throw Error('Check name and Markdown length')
+   if(typeof repo!=='string'||repo.length>160||repo&&(!/^[\w.-]+\/[\w.-]+$/.test(repo)||repo.includes('..')))throw Error('Invalid repository')
+   if(!c&&repo&&cards.some(x=>x.repo===repo))throw Error('Refresh to edit this model')
+   if(c)Object.assign(c,{name:name.trim(),description})
+   else cards.push({id:randomUUID(),name:name.trim(),description,repo})
+   persist()
+   return {}
+  }
+  if(!c||busy)throw Error('Choose a saved card and finish any active build first.')
+  if(a.op==='cards:retry'&&c.retry){finish(c);return {}}
+  if(a.op!=='cards:train'||!c.description.trim())throw Error('Save a model brief first.')
+  const store=library.server(nodes)
+  if(!store||store.pin!==a.pin)throw Error('Check model storage and reopen training.')
+  if((await api({op:'progress'})).active||busy||c.active)throw Error('Training already active')
+  busy=true
+  preparing=c
+  try{
+   const repo=c.repo||a.repo
+   if(typeof repo!=='string'||!/^[a-zA-Z0-9][\w.-]*\/[a-zA-Z0-9][\w.-]*$/.test(repo)||repo.includes('..')||repo.includes('--')||repo.length>160)throw Error('Use a Hugging Face owner/model ID')
+   if(!Array.isArray(a.pins)||!a.pins.length||new Set(a.pins).size!==a.pins.length||a.pins.some(pin=>!nodes.some(n=>n.pin===pin))||!Number.isInteger(a.steps)||a.steps<1||a.steps>10000)throw Error('Check training workers and steps')
+   if(a.description!==c.description)throw Error('Brief changed. Refresh before sending it.')
+   const text=await require('./assistant').examples(user,c.description,a.revision)
+   const run=await api({op:'train',repo,pins:a.pins,steps:a.steps,allowCPU:a.allowCPU,name:c.name,text})
+   Object.assign(c,{active:true,pin:store.pin,run:run.id,base:run.repo,status:'Training',retry:false})
+   persist()
+   finish(c)
+   return {}
+  }catch(e){busy=false;throw e}finally{preparing=null}
+ }
+ async function download(id,variant,res){
+  const output=cards.find(c=>c.output?.id===id)?.output
+  if(!output)throw Error('Unknown export')
+  await source(output.pin,async send=>{
+   const {size}=await send({op:'artifact',id,variant})
+   if(!Number.isSafeInteger(size)||size<=4)throw Error('Missing file')
+   res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Length':size,'Content-Disposition':'attachment; filename="'+id+'-'+variant+'.gguf"'})
+   for(let offset=0;offset<size;){
+    if(res.destroyed)return
+    const chunk=Buffer.from((await send({op:'read',name:variant,offset})).data,'base64')
+    if(!chunk.length||offset+chunk.length>size)throw Error('Invalid file')
+    offset+=chunk.length
+    await new Promise((ok,no)=>res.write(chunk,e=>e?no(e):ok()))
+   }
+   res.end()
+  })
+ }
+ return {handle,download,busy:()=>busy,resume(){const c=cards.find(x=>x.active);if(c)finish(c)}}
+}

@@ -1,0 +1,58 @@
+﻿const assert=require('node:assert/strict')
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path')
+process.env.RACK_HOME=fs.mkdtempSync(path.join(os.tmpdir(),'rack-cards-'))
+const {randomUUID}=require('node:crypto')
+const {Writable}=require('node:stream')
+const nodes=[{pin:'store',name:'Storage'},{pin:'worker'}]
+require('./model-store').configure(nodes,nodes[0],{server:true})
+const pool=require('./pool')
+const weights=Buffer.alloc(3000010,42)
+pool.get=async(id,name)=>name.endsWith('.json')?Buffer.from('{"base_model_name_or_path":"test/base","revision":"abc"}'):weights
+const chunks=[],provider=require('node:http').createServer(async(req,res)=>{
+ let body=''
+ for await(const chunk of req)body+=chunk
+ assert.equal(req.url,'/v1/chat/completions')
+ assert.equal(JSON.parse(body).messages[1].content,'# Example')
+ res.end(JSON.stringify({choices:[{message:{content:'User: Hello\nAssistant: Welcome to the test. '.repeat(4)}}]}))
+})
+let fail=true,run={}
+require('./channel')
+require.cache[require.resolve('./channel')].exports=async node=>{
+ assert.equal(node.pin,'store')
+ return async m=>{
+  if(m.op==='artifact')return {size:8}
+  if(m.op==='read')return {data:Buffer.from('GGUFtest').toString('base64')}
+  if(m.op==='resolve')assert.equal(m.revision,'abc')
+  if(m.op==='adapter')chunks.push(Buffer.from(m.data,'base64'))
+  if(m.op==='convert'){
+   assert.deepEqual(Buffer.concat(chunks.splice(0)),weights)
+   if(fail)throw Error('Missing converter')
+   return {ready:true}
+  }
+  return {}
+ }
+}
+async function test(){
+ const user={admin:true,name:'tester'}
+ const settings=await require('./assistant')(user,{op:'assistant:save',base:'http://127.0.0.1:'+provider.address().port+'/v1',model:'mock',key:''},[])
+ const lib=require('./model-cards')(nodes,null,async a=>{
+  if(a.op==='progress')return run
+  assert.equal(a.op,'train')
+  assert.match(a.text,/User: Hello/)
+  return run={id:randomUUID(),repo:a.repo,status:'Completed',active:false}
+ })
+ await lib.handle({op:'cards:save',name:'Test',description:'# Example'})
+ const card=(await lib.handle({op:'cards:list'})).cards[0]
+ await lib.handle({op:'cards:train',id:card.id,description:card.description,revision:settings.revision,pin:'store',repo:'test/base',pins:['worker'],steps:1},user)
+ while(lib.busy())await new Promise(r=>setImmediate(r))
+ assert.match(card.status,/Missing converter/)
+ fail=false
+ await lib.handle({op:'cards:retry',id:card.id})
+ while(lib.busy())await new Promise(r=>setImmediate(r))
+ assert.equal(card.status,'Ready')
+ let data=''
+ await lib.download(card.output.id,'F16',Object.assign(new Writable({write(b,e,cb){data+=b;cb()}}),{writeHead(){}}))
+ assert.equal(data,'GGUFtest')
+ console.log('Card, provider, chunked adapter, retry and download passed with simulated workers')
+}
+provider.listen(0,'127.0.0.1',()=>test().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>provider.close()))

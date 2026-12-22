@@ -1,55 +1,132 @@
-let inventoryKey='',inventoryVersion=0,inventoryExpiry=0
+let inventoryVersion=0,inventoryExpiry=0
 async function renderModelInventory(nodes,force=false){
  let panel=$('modelInventory')
- if(!nodes.length){
+ if(page!=='Models'||!can('models')){
   panel?.remove()
-  inventoryKey=''
   inventoryVersion++
   return
  }
- const key=JSON.stringify(nodes.map(n=>[n.pin,n.name,n.online]))
- if(!force&&key===inventoryKey&&Date.now()<inventoryExpiry)return
- inventoryKey=key
- inventoryExpiry=Infinity
- const version=++inventoryVersion
  if(!panel){
   panel=document.createElement('section')
   panel.id='modelInventory'
-  panel.innerHTML='<div class="model-header"><h2>Downloaded models</h2><button type="button">Refresh models</button></div><div role="status">Checking servers…</div>'
   document.querySelector('main>.toolbar').before(panel)
+  force=true
  }
- const refresh=panel.querySelector('button'),body=panel.lastElementChild
- refresh.disabled=true
- refresh.onclick=()=>renderModelInventory(nodes,true)
- const models=new Map(),offline=[],failed=[],pending=nodes.filter(n=>n.online)
- for(const n of nodes)if(!n.online)offline.push(n.name)
- function paint(){
-  const entries=[...models].sort(([a],[b])=>a.localeCompare(b))
-  body.innerHTML=entries.map(([repo,hosts])=>
-   '<div class="model-row"><b>'+esc(repo)+'</b><span>Stored on <strong>'+hosts.sort().map(esc).join(', ')+'</strong></span></div>'
-  ).join('')||'<p>No downloaded models found on checked servers.</p>'
-  if(offline.length)body.innerHTML+='<p>Offline · '+offline.map(esc).join(', ')+'</p>'
-  if(failed.length)body.innerHTML+='<p>Cache unavailable · '+failed.map(esc).join(', ')+'</p>'
- }
- async function scan(){
-  while(pending.length&&version===inventoryVersion){
-   const n=pending.shift()
-   try{
-    // Shared rows describe another server. Count only this worker's own cache.
-    const {rows}=await api('models:list',{pin:n.pin})
-    for(const m of rows){
-     if(!m.revisions?.length)continue
-     if(!models.has(m.repo))models.set(m.repo,[])
-     models.get(m.repo).push(n.name)
-    }
-   }catch{failed.push(n.name)}
+ if(demo){panel.textContent='Exit demo to view your model library.';inventoryExpiry=0;inventoryVersion++;return}
+ if(!force&&Date.now()<inventoryExpiry)return
+ const version=++inventoryVersion
+ inventoryExpiry=Infinity
+ const refresh=()=>renderModelInventory(real,true)
+ function button(label,fn,primary=false){
+  const b=document.createElement('button')
+  b.type='button';b.textContent=label
+  if(primary)b.className='primary'
+  b.onclick=async()=>{
+   if(demo)return
+   try{await fn()}catch(e){notice.textContent=e.message}
   }
+  return b
  }
- await Promise.all([scan(),scan(),scan()])
- if(version!==inventoryVersion)return
- paint()
- refresh.disabled=false
- inventoryExpiry=Date.now()+60000
+ const header=document.createElement('div'),notice=document.createElement('p'),grid=document.createElement('div')
+ header.className='model-header'
+ notice.setAttribute('role','status')
+ grid.className='library-grid'
+ try{
+  const {cards,store}=await api('cards:list')
+  if(version!==inventoryVersion)return
+  const server=nodes.find(n=>n.pin===store.pin)
+  function edit(c={}){
+   modal(c.name?'Edit model':'New model','<label>Model name<input id="cardName" required maxlength="80"></label><label>Description.md<textarea id="brief" maxlength="32000" placeholder="# Purpose&#10;&#10;Describe the intended users, behavior, tone and examples."></textarea></label><p>Shared with everyone who can browse models.</p>','Save card',async()=>{
+    await api('cards:save',{id:c.id,repo:c.repo,name:$('cardName').value,description:$('brief').value})
+    refresh()
+   })
+   $('cardName').value=c.name||''
+   $('brief').value=c.description||''
+  }
+  async function train(c){
+   const settings=await api('assistant:settings')
+   if(demo||page!=='Models')return
+   if(!settings.model)return modal('Connect a provider','<p>Open User settings and save your OpenAI-compatible URL, model and API key first.</p>')
+   const workers=real.filter(available)
+   modal('Train '+c.name,'<p>Your saved Description.md will be sent to <strong>'+esc(settings.model)+'</strong> at '+esc(settings.base)+' to generate examples. Provider charges may apply.</p>'+
+    (c.repo?'<p>Base · '+esc(c.repo)+'</p>':'<label>Hugging Face base model<input id="cardBase" required list="cardBases" placeholder="Qwen/Qwen2.5-0.5B-Instruct"></label><datalist id="cardBases">'+rows.map(r=>'<option value="'+esc(r.repo)+'"></option>').join('')+'</datalist>')+
+    '<label>LoRA steps<input type="number" id="cardSteps" min="1" max="10000" value="20" required></label><b>Training workers</b>'+
+    (workers.map(n=>'<label class="model-cpu"><input type="checkbox" name="compute" value="'+esc(n.pin)+'" '+(workers.length===1?'checked':'')+'>'+esc(n.name)+' '+esc(memoryLabel(n))+'</label>').join('')||'<p>No idle workers available.</p>')+
+    '<label class="model-cpu"><input type="checkbox" id="cardCpu">Allow CPU fallback</label><p>Exports F16, Q4_K_M and Q8_0 on '+esc(server.name)+' using llama.cpp. Each run starts from the base model.</p>','Generate & train',async()=>{
+     const pins=[...$('body').querySelectorAll('[name=compute]:checked')].map(el=>el.value)
+     if(!pins.length)throw Error('Select a training worker.')
+     await api('cards:train',{id:c.id,description:c.description,pin:store.pin,pins,repo:c.repo||$('cardBase').value.trim(),steps:+$('cardSteps').value,allowCPU:$('cardCpu').checked,revision:settings.revision})
+     refresh()
+    })
+  }
+  header.innerHTML='<strong>'+esc(store.name||'Choose model storage')+'</strong>'
+  if(can('manage')){
+   header.append(button('Storage',()=>{
+    modal('Model storage','<label>Save models on<select id="modelServer" required><option value="">Choose server</option>'+real.map(n=>'<option value="'+esc(n.pin)+'">'+esc(n.name)+'</option>').join('')+'</select></label><p>Workers fetch models as needed. Existing files stay in place.</p>','Save storage',async()=>{
+     await api('models:configure',{pin:$('modelServer').value,server:true})
+     refresh()
+    })
+    $('modelServer').value=store.pin
+   }))
+   if(server)header.append(button('Download model',()=>{
+    modal('Download to '+server.name,'<label>Hugging Face model ID<input id="downloadRepo" required placeholder="owner/model"></label>','Download',async()=>{
+     await api('models:download',{pin:store.pin,repo:$('downloadRepo').value.trim()})
+     refresh()
+    })
+   }))
+   header.append(button('New model',()=>edit(),true))
+  }
+  header.append(button('Refresh',refresh))
+  let rows=[],active=cards.some(c=>c.active)
+  if(server){
+   try{
+    const data=await api('models:list',{pin:store.pin})
+    if(!Array.isArray(data.rows))throw Error('Update the storage worker.')
+    rows=data.rows
+    if(data.task&&!data.task.active&&data.task.status!=='Downloaded')notice.textContent=data.task.repo+' ? '+data.task.status
+    if(data.task?.active){active=true;notice.textContent=data.task.repo+' · '+data.task.status}
+   }catch(e){notice.textContent='Storage unavailable · '+e.message}
+  }
+  if(version!==inventoryVersion)return
+  const models=new Map(cards.map(c=>[c.repo||c.id,c]))
+  for(const r of rows){
+   const c=models.get(r.repo)||{name:r.repo,repo:r.repo}
+   c.cached=r
+   models.set(r.repo,c)
+  }
+  for(const c of models.values()){
+   const card=document.createElement('section'),actions=document.createElement('div')
+   card.className='library-card'
+   const info=c.cached?(c.cached.bytes/1024**3).toFixed(2)+' GiB · '+(c.cached.revisions.length?'Cached':c.cached.reason):c.repo?'Cache unconfirmed':'Draft'
+   card.innerHTML='<small>'+esc(c.status||info)+'</small><h3>'+esc(c.name)+'</h3><div>'+esc(c.repo||c.base||'No base selected')+'</div><p>'+esc(c.description||'No description yet.')+'</p>'
+   if(!c.active&&can('manage'))actions.append(button('Edit .md',()=>edit(c)))
+   else actions.append(button('Read .md',()=>modal(c.name,'<pre class="brief-read">'+esc(c.description||'No description yet.')+'</pre>')))
+   if(can('train')&&can('manage')&&!c.active){
+    if(c.retry)actions.append(button('Retry export',async()=>{await api('cards:retry',{id:c.id});refresh()}))
+    if(c.description?.trim()&&server)actions.append(button('Train & export',()=>train(c),true))
+   }
+   if(c.description)actions.append(button('Download .md',()=>{
+    const a=document.createElement('a')
+    a.href=URL.createObjectURL(new Blob([c.description],{type:'text/markdown;charset=utf-8'}))
+    a.download='Description.md'
+    a.click()
+    setTimeout(()=>URL.revokeObjectURL(a.href),10000)
+   }))
+   if(c.output){
+    const links=document.createElement('div')
+    links.innerHTML=['F16','Q4_K_M','Q8_0'].map(v=>'<a download href="/'+esc(c.output.id)+'-'+v+'.gguf">'+v+'.gguf</a>').join('')
+    card.append(links)
+   }
+   card.append(actions);grid.append(card)
+  }
+  if(!models.size)grid.textContent='No models yet. Create a card or download a base model.'
+  panel.replaceChildren(header,notice,grid)
+  inventoryExpiry=Date.now()+(active?2500:30000)
+ }catch(e){
+  if(version!==inventoryVersion)return
+  panel.textContent=e.message
+  inventoryExpiry=Date.now()+10000
+ }
 }
 
 function renderModels(root,node){

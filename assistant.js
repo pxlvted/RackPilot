@@ -155,3 +155,13 @@ module.exports=async function assistant(user,a,operations){
  }else if(agent||raw.startsWith('{'))reply.repair='Use one valid tool. Finish with done and summary, or pause with summary if blocked.'
  return reply
 }
+
+module.exports.examples=async function(user,description,revision){
+ const config=read('assistant-'+hash(user.name)+'.json',{})
+ if(!config.model||config.revision!==revision)throw Error('Check your provider in User settings and reopen training.')
+ const {content}=await complete(config,user.admin,[
+  {role:'system',content:'Write a varied training corpus of 30 realistic user requests and excellent assistant responses matching the model brief. Use plain text User: and Assistant: turns separated by blank lines. Return only training examples.'},
+  {role:'user',content:description}
+ ])
+ return content.slice(0,600000)
+}

@@ -23,3 +23,13 @@
 .model-row small{text-transform:none;letter-spacing:normal}
 
 .model-storage{border:1px solid var(--line);padding:14px;border-radius:12px;margin-bottom:18px}.model-storage label{display:flex;align-items:center;gap:8px;margin:10px 0}.model-storage input{margin:0;width:auto}.model-storage p{color:var(--muted);font-size:13px}
+.library-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,310px),1fr));gap:16px}
+.library-card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;display:flex;flex-direction:column;min-width:0}
+.library-card small,.library-card a{color:var(--green);text-transform:none;letter-spacing:normal}
+.library-card h3{font-size:20px;margin:12px 0 4px}
+.library-card div{display:flex;gap:10px;flex-wrap:wrap;color:var(--muted);font-size:13px}
+.library-card p{white-space:pre-wrap;line-height:1.55;display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}
+.library-card div:last-child{margin-top:auto;padding-top:16px}
+#brief{min-height:220px;font:14px/1.5 Consolas,monospace;resize:vertical}
+.brief-read{white-space:pre-wrap;overflow-wrap:anywhere}
+#modelInventory p:empty,body[data-page="Models"] #grid{display:none}

@@ -8,20 +8,35 @@ function launch(file,port,pattern){
  p.stderr.pipe(process.stderr);children.push(p)
  return new Promise(resolve=>p.stdout.on('data',b=>{const m=String(b).match(pattern);if(m)resolve(m[0])}))
 }
+let cookie=''
 async function api(op,args={}){
- return (await fetch(url+'/api',{method:'POST',headers:{origin:url,'content-type':'application/json'},body:JSON.stringify({op,...args})})).json()
+ const response=await fetch(url+'/api',{method:'POST',headers:{cookie,origin:url,'content-type':'application/json'},body:JSON.stringify({op,...args})})
+ if(op==='auth:setup')cookie=response.headers.get('set-cookie')?.split(';')[0]
+ return response.json()
 }
 const sleep=ms=>new Promise(r=>setTimeout(r,ms))
 async function test(){
  const fixture=path.join(root,'fixture')
  execFileSync('python',['tiny_fixture.py',fixture])
- await launch('dashboard',13843,/http/)
+ process.env.RACK_HOME=path.join(root,'13843')
+ const {keys,save,hash}=require('./common'),{utils}=require('ssh2')
+ const controller=keys('controller'),nodes=[]
  const pins=[]
  for(const port of [18843,18844]){
   fs.cpSync(fixture,path.join(root,String(port),'hub','models--local--tiny','snapshots',revision),{recursive:true})
-  const key=await launch('join-cluster',port,/127\.0\.0\.1:\d+\/\S+/)
-  const n=await api('pair',{key});assert(n.pin,n.error);pins.push(n.pin)
+  const host=utils.generateKeyPairSync('ed25519')
+  const pin=hash(utils.parseKey(host.public).getPublicSSH())
+  fs.writeFileSync(path.join(root,String(port),'host'),JSON.stringify(host))
+  fs.writeFileSync(path.join(root,String(port),'owner'),JSON.stringify(controller.public))
+  nodes.push({pin,host:'127.0.0.1',port,name:'Fixture '+port})
+  pins.push(pin)
+  await launch('join-cluster',port,/Rackpilot agent/)
  }
+ save('nodes',nodes)
+ await launch('dashboard',13843,/http/)
+ assert.deepEqual(await api('auth:setup',{name:'fixture',password:require('crypto').randomUUID()}),{})
+ assert.deepEqual(await api('cards:save',{name:'Draft',description:'# Test'}),{})
+ assert.equal((await api('cards:list')).cards[0].description,'# Test')
  const pin=pins[0],list=()=>api('models:list',{pin})
  const {rows}=await list()
  assert.equal(rows.length,1)

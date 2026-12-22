@@ -85,7 +85,11 @@ async function hostDrive(n,a){
   })
  }finally{if(attach)sharing=false}
 }
-async function api(a){
+const cards=require('./model-cards')(nodes,connect,a=>api(a))
+async function api(a,user){
+ if(a.op?.startsWith('cards:'))return cards.handle(a,user)
+ if(a.op==='models:configure'&&cards.busy()&&typeof a.server==='boolean')throw Error('Wait for model training and export to finish.')
+
  if(sharing&&['drives:share','updates:start','updates:restart','setup:start','remove','train','chat:load','start','storage','models:delete','models:download'].includes(a.op))throw Error('A worker is connecting storage. Try again shortly.')
  if(a.op?.startsWith('setup:'))return provision(a)
  if(a.op==='updates:status')return updates.status()
@@ -176,6 +180,14 @@ const server=http.createServer(async(req,res)=>{
  const b=Buffer.concat(chunks).toString()
  res.end(JSON.stringify(await accounts.dispatch(req,res,JSON.parse(b),api)))}catch(e){res.end(JSON.stringify({error:e.message}))}return
  }
+ const artifact=/^\/([a-f0-9-]{36})-(F16|Q4_K_M|Q8_0)\.gguf$/.exec(req.url)
+ if(artifact&&req.method==='GET'){
+  const s=accounts.session(req)
+  if(!s||!accounts.can(s,'models')){res.writeHead(403);return res.end()}
+  try{await cards.download(artifact[1],artifact[2],res)}
+  catch{if(res.headersSent)res.destroy();else{res.writeHead(503);res.end('Export unavailable. Check model storage.')}}
+  return
+ }
  if(!Object.hasOwn(files,req.url)){res.writeHead(404);return res.end()}
  res.setHeader('Content-Type',req.url.endsWith('js')?'application/javascript':req.url.endsWith('css')?'text/css':'text/html; charset=utf-8')
  if(req.url==='/'){
@@ -207,6 +219,7 @@ server.listen(port,'127.0.0.1',()=>{
  const jobConnect=async n=>{const c=await connect(n);watch(n);return c}
  training=require('./training')(nodes,jobConnect,run)
  chat=require('./chat')(nodes,jobConnect,run)
+ cards.resume()
  console.log(origin)
  if(process.env.RACK_NETWORK==='1'||(port===3080&&!process.env.RACK_HOME&&process.env.RACK_NETWORK!=='0')){
   try{require('./dashboard-network').start(port)}catch(e){console.error('Dashboard HTTP unavailable',e.code||'network configuration error')}
