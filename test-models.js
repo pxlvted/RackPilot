@@ -81,6 +81,12 @@ async function test(){
  assert(!fs.readdirSync(hub).some(f=>f.startsWith('.rackpilot-job-')))
  assert.equal((await list()).rows.length,0)
  assert.equal((await api('models:list',{pin:store})).rows.length,1)
+ const parent=t
+ t=await api('train',{pins,repo,parent:parent.id,name:'My model',allowCPU:true,steps:1,text:'b c a '.repeat(100)})
+ while(t.active){await sleep(500);t=await api('progress')}
+ assert.equal(t.status,'Completed',t.reason||t.error)
+ assert.equal(t.revision,parent.revision)
+ assert.equal((await list()).trained.find(m=>m.id===t.id).title,'My model')
  console.log('Two-worker training from storage passed')
  console.log('Shared model streaming, temporary cleanup and retained cache passed')
  console.log('Offline run, busy guard, deletion and second server isolation passed')

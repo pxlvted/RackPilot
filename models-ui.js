@@ -51,7 +51,7 @@ async function renderModelInventory(nodes,force=false){
   async function runTrained(c){
    if((await api('chat:state')).active)throw Error('Unload the current model in Chat first.')
    if(demo||page!=='Models')return
-   const output=c.retry?{id:c.run}:c.output
+   const output=c.installed||c.output
    const workers=real.filter(n=>state(n)==='Idle'&&n.chatPipeline&&(!output.format||n.scratchChat))
    if(!workers.length)throw Error(output.format?'Choose an idle worker with the latest Rackpilot update.':'No idle chat workers available.')
    modal('Run '+c.name,(output.format?'<p>Choose one worker for byte-level text completion. CPU is used when CUDA is unavailable.</p>':'<p>Choose workers to load the trained adapter and its pinned base.</p>')+
@@ -68,10 +68,16 @@ async function renderModelInventory(nodes,force=false){
      await chatAction('load',{pins,adapter:output.id,allowCPU})
     })
   }
-  function edit(c={}){
-   modal(c.name?'Edit model':'New model','<label>Model name<input id="cardName" required maxlength="80"></label><label>Description.md<textarea id="brief" maxlength="32000" placeholder="# Purpose&#10;&#10;Describe the intended users, behavior, tone and examples."></textarea></label><p>Shared with everyone who can browse models.</p>','Save card',async()=>{
-    await api('cards:save',{id:c.id,repo:c.repo,name:$('cardName').value,description:$('brief').value})
+  function edit(c={},continueTraining=false){
+   modal(c.name?'Edit model':'New model','<label>Model name<input id="cardName" required maxlength="80"></label><label>Description.md<textarea id="brief" maxlength="32000" placeholder="# Purpose&#10;&#10;Describe the intended users, behavior, tone and examples."></textarea></label><p>Shared with everyone who can browse models.</p>',continueTraining?'Save & continue':'Save card',async()=>{
+    if(continueTraining&&!$('brief').value.trim())throw Error('Enter a brief for fine-tuning.')
+    const changes={id:c.id,repo:c.repo,name:$('cardName').value,description:$('brief').value}
+    await api('cards:save',changes)
     refresh()
+    if(continueTraining){
+     dialog.close()
+     await train({...c,...changes})
+    }
    })
    $('cardName').value=c.name||''
    $('brief').value=c.description||''
@@ -81,23 +87,27 @@ async function renderModelInventory(nodes,force=false){
    if(demo||page!=='Models')return
    if(!settings.model)return modal('Connect a provider','<p>Open User settings and save your OpenAI-compatible URL, model and API key first.</p>')
    const workers=real.filter(available)
-   modal('Train '+c.name,'<p>Your saved Description.md will be sent to <strong>'+esc(settings.model)+'</strong> at '+esc(settings.base)+' to generate examples. Provider charges may apply.</p>'+
-    (c.repo?'<p>Base · '+esc(c.repo)+'</p>':'<label>Hugging Face base model (optional)<input id="cardBase" list="cardBases" placeholder="Leave blank to train from scratch"></label><datalist id="cardBases">'+rows.map(r=>'<option value="'+esc(r.repo)+'"></option>').join('')+'</datalist>')+
+   const parent=c.installed||c.output
+   const base=c.repo||c.base||''
+   const fixed=!!parent||!!c.repo
+   const chosenBase=()=>fixed?base:$('cardBase').value.trim()
+   modal((parent?'Fine-tune ':'Train ')+c.name,'<p>Your saved Description.md will be sent to <strong>'+esc(settings.model)+'</strong> at '+esc(settings.base)+' to generate examples. Provider charges may apply.</p>'+
+    (fixed?'<p>Base · '+esc(parent?c.name:base)+'</p>':'<label>Hugging Face base model (optional)<input id="cardBase" list="cardBases" placeholder="Leave blank to train from scratch"></label><datalist id="cardBases">'+rows.map(r=>'<option value="'+esc(r.repo)+'"></option>').join('')+'</datalist>')+
     '<label>Training steps<input type="number" id="cardSteps" min="1" max="10000" placeholder="Automatic (assistant)"></label><b>Training workers</b>'+
     (workers.map(n=>'<label class="model-cpu"><input type="checkbox" name="compute" value="'+esc(n.pin)+'" '+(workers.length===1?'checked':'')+'>'+esc(n.name)+' '+esc(memoryLabel(n))+'</label>').join('')||'<p>No idle workers available.</p>')+
-    '<label class="model-cpu"><input type="checkbox" id="cardCpu">Allow CPU fallback</label><p id="cardMode"></p>','Generate & train',async()=>{
+    '<label class="model-cpu"><input type="checkbox" id="cardCpu">Allow CPU fallback</label><p id="cardMode"></p>',parent?'Fine-tune':'Generate & train',async()=>{
      const pins=[...$('body').querySelectorAll('[name=compute]:checked')].map(el=>el.value)
      if(!pins.length)throw Error('Select a training worker.')
-     if(!server&&(c.repo||$('cardBase').value.trim()))throw Error('Select model storage in Models to fine-tune a base model.')
-     await api('cards:train',{id:c.id,description:c.description,pin:store.pin,pins,repo:c.repo||$('cardBase').value.trim(),steps:$('cardSteps').valueAsNumber||undefined,allowCPU:$('cardCpu').checked,revision:settings.revision})
+     if(!parent&&!server&&chosenBase())throw Error('Select model storage in Models to fine-tune a base model.')
+     await api('cards:train',{id:c.id,description:c.description,pin:store.pin,pins,repo:chosenBase(),parent:parent?.id,steps:$('cardSteps').valueAsNumber||undefined,allowCPU:$('cardCpu').checked,revision:settings.revision})
      refresh()
     })
    function showMode(){
-    $('cardMode').textContent=c.repo||$('cardBase').value.trim()
+    $('cardMode').textContent=parent?'Continue from the installed weights. The current version stays available until training succeeds.':chosenBase()
      ?server?'Fine-tune with LoRA and export F16, Q4_K_M and Q8_0 GGUF files on '+server.name+'.':'Select model storage in Models to fine-tune a base model.'
      :'Train a small Transformer from scratch and export a 4-bit GGUF (Q4_0). Run it in Chat on one updated worker or use llama.cpp.'
    }
-   if(!c.repo)$('cardBase').oninput=showMode
+   if(!fixed)$('cardBase').oninput=showMode
    showMode()
   }
   header.innerHTML='<div class="library-symbol">'+icon('layers-3')+'</div><div class="library-store"><small>Model storage</small><b></b><span></span></div>'
@@ -149,16 +159,16 @@ async function renderModelInventory(nodes,force=false){
    const card=document.createElement('section'),actions=document.createElement('div')
    card.className='library-card'
    const cached=c.cached?.revisions.length,failed=c.status?.startsWith('Failed')
-   const state=c.active?'active':failed?'failed':c.output||cached?'ready':'draft'
+   const state=c.active?'active':failed?'failed':c.installed||c.output||cached?'ready':'draft'
    const info=c.cached?(cached?'Cached':'Incomplete'):c.repo?'Cache unconfirmed':'Draft'
    const base=c.repo||c.base||(c.scratch==='q4'?'From scratch (4-bit GGUF)':c.scratch?'From scratch (GRU)':'')
    card.dataset.state=state
    card.dataset.search=[c.name,base,c.description].join(' ').toLowerCase()
    actions.className='library-actions'
    card.innerHTML='<div class="library-meta">'+icon(c.output?'package':c.repo?'box':'file-text')+
-    '<span>'+esc(failed?'Failed':c.status||info)+'</span>'+
+    '<span>'+esc(failed?'Failed':c.installed&&!c.active?'Installed':c.status||info)+'</span>'+
     (c.cached?'<code>'+(c.cached.bytes/1024**3).toFixed(2)+' GiB</code>':'')+'</div>'+
-    '<h3>'+esc(c.name===c.repo?c.name.split('/').pop():c.name)+'</h3>'+
+    '<h3>'+esc(c.name)+'</h3>'+
     '<div class="library-base">'+esc(base||'No base selected')+(c.steps?' &middot; '+esc(String(c.steps))+' steps':'')+'</div>'+
     '<p>'+esc(c.description||'No description yet.')+'</p>'
    const warning=failed?c.status:(!cached&&c.cached?.reason)
@@ -168,7 +178,7 @@ async function renderModelInventory(nodes,force=false){
     detail.textContent=warning
     card.append(detail)
    }
-   if(can('host')&&(c.retry||c.output&&!c.active))actions.append(button('Run & chat',()=>runTrained(c),true))
+   if(can('host')&&(c.installed||c.output))actions.append(button('Run & chat',()=>runTrained(c),true))
    if(c.status)actions.append(button('View logs',()=>showTrainingLog(c,true)))
    if(c.preparing&&can('train')&&can('manage'))actions.append(button('Stop preparation',async()=>{
     await api('cards:stop',{id:c.id})
@@ -178,16 +188,17 @@ async function renderModelInventory(nodes,force=false){
    else actions.append(button('Read .md',()=>modal(c.name,'<pre class="brief-read">'+esc(c.description||'No description yet.')+'</pre>')))
    if(can('train')&&can('manage')&&!c.active){
     if(c.retry)actions.append(button('Retry export',async()=>{await api('cards:retry',{id:c.id});refresh()}))
-    if(c.description?.trim()&&(server||!c.repo))actions.append(button('Train & export',()=>train(c),true))
+    if(c.installed||c.output)actions.append(button('Fine-tune',()=>c.description?.trim()?train(c):edit(c,true)))
+    else if(c.description?.trim()&&(server||!c.repo))actions.append(button('Train & export',()=>train(c),true))
    }
    if(c.description)actions.append(button('Download .md',()=>{
     const a=document.createElement('a')
     a.href=URL.createObjectURL(new Blob([c.description],{type:'text/markdown;charset=utf-8'}))
-    a.download='Description.md'
+    a.download=c.name+'.md'
     a.click()
     setTimeout(()=>URL.revokeObjectURL(a.href),10000)
    }))
-   if(c.output){
+   if(c.output&&(!c.installed||c.installed.id===c.output.id)){
     const links=document.createElement('div')
     links.className='library-files'
     if(c.output.format==='gguf')links.innerHTML='<a download href="/'+esc(c.output.id)+'-Q4_0.gguf">4-bit Q4_0.gguf</a>'
@@ -321,7 +332,27 @@ function renderModels(root,node){
    const total=data.rows.reduce((sum,m)=>sum+m.bytes,0)
    find('.model-header strong').textContent=data.rows.length+' local repositories / '+size(total)+(data.shared?' · '+data.shared.length+' on '+data.server:'')
    rows.replaceChildren()
-   if(!data.rows.length&&!data.shared?.length)rows.textContent='No models in this server’s Hugging Face cache yet.'
+   if(!data.trained?.length&&!data.rows.length&&!data.shared?.length)rows.textContent='No models in this server’s Hugging Face cache yet.'
+   for(const m of data.trained||[]){
+    const row=document.createElement('section')
+    row.className='model-row'
+    row.innerHTML='<div><b>'+esc(m.title||m.repo)+'</b><small>Installed / '+esc(m.format||'LoRA')+'</small></div>'
+    if(can('host')){
+     const run=action('Run & chat',async()=>{
+      if((await api('chat:state')).active)throw Error('Unload the current model in Chat first.')
+      if(!live())return
+      const allowCPU=!!m.format||find('.model-cpu input').checked
+      selected.clear();selected.add(pin)
+      dialog.close()
+      chatTab.click()
+      await chatAction('load',{pins:[pin],adapter:m.id,allowCPU})
+     })
+     run.className='primary'
+     run.disabled=busy||!!m.format&&!node.scratchChat
+     row.append(run)
+    }
+    rows.append(row)
+   }
    for(const m of [...data.rows.sort((a,b)=>b.bytes-a.bytes),...(data.shared||[]).map(m=>({...m,shared:true}))]){
     const row=document.createElement('section')
     row.className='model-row'

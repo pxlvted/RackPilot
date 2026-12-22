@@ -5,7 +5,7 @@ const pool=require('./pool')
 function logStep(run,message){
  run.log=[...(run.log||[]).slice(-199),new Date().toISOString()+' '+message]
 }
-function training(nodes,connect,probe){
+function training(nodes,connect,probe,register=()=>{}){
  let starting=false
  let current=disk.read('training')||read('latest-training',null),control
  if(current?.active)resume(current)
@@ -83,6 +83,11 @@ function training(nodes,connect,probe){
    const corpus=pool.objects().find(o=>o.id===run.id&&o.name==='corpus.txt')
    if(run.pins.some(pin=>!corpus?.locations.some(t=>t.pin===pin)))run.dataFile=await pool.put(run,'corpus.txt',data)
    if(run.repo)return require('./finetune')(run,workers,data,pool,saved,ctl,commit,solo)
+   if(run.parent&&!saved.gru){
+    const previous=JSON.parse(await pool.get(run.parent,'checkpoint.json'))
+    if(!previous.gru?.weights||!previous.gru.moments)throw Error('Missing trained model checkpoint')
+    saved.gru=previous.gru
+   }
    const ready=await Promise.all(workers.map((send,i)=>send({op:'init',scratch:run.scratch,leader:i===0,resume:i===0?saved.gru:undefined})))
    if(run.scratch&&ready.some(r=>!r.scratch))throw Error('Update all selected workers for scratch GGUF training.')
    run.devices=ready.map(r=>r.device)
@@ -128,6 +133,9 @@ function training(nodes,connect,probe){
    if(run.active)logStep(run,run.status)
    run.active=false
    if(current===run&&run.status!=='Checkpoint failed'&&run.status!=='Stopped'){
+    if(run.status==='Completed'){
+     try{register(run)}catch(e){run.storageWarning='Could not save model card: '+e.message}
+    }
     try{disk.training(run)}catch(e){run.status='Checkpoint failed';run.reason=e.message}
    }
   }
@@ -150,8 +158,18 @@ function training(nodes,connect,probe){
   if(a.repo!==undefined&&(!/^[a-zA-Z0-9][\w.-]*\/[a-zA-Z0-9][\w.-]*$/.test(a.repo)||a.repo.length>160||a.repo.includes('..')))throw Error('Use a Hugging Face owner/model ID')
   const data=Buffer.from(a.text||'')
   if(data.length<selected.length*49)throw Error('Provide at least 49 bytes of text per node')
-  const next={id:randomUUID(),repo:a.repo,scratch:!a.repo&&a.scratch==='q4'?'q4':undefined,allowCPU:a.allowCPU===true,active:true,name:String(a.name||'Shared model').slice(0,80),pins:a.pins,names:selected.map(n=>n.name),status:'Connecting',step:0,steps:a.steps,excludedPins:nodes.filter(n=>!a.pins.includes(n.pin)).map(n=>n.pin)}
+  const next={id:randomUUID(),repo:a.repo,scratch:!a.repo&&a.scratch==='q4'?'q4':undefined,allowCPU:a.allowCPU===true,active:true,name:String(a.name||a.repo||'Shared model').slice(0,80),pins:a.pins,names:selected.map(n=>n.name),status:'Connecting',step:0,steps:a.steps,excludedPins:nodes.filter(n=>!a.pins.includes(n.pin)).map(n=>n.pin)}
   logStep(next,'Connecting to '+selected.length+' worker(s)')
+  if(a.parent){
+   const file=next.repo?'adapter_config.json':next.scratch?'model.gguf':'model.pt'
+   const source=pool.objects().find(o=>o.id===a.parent&&o.name===file)
+   if(!source)throw Error('Trained model unavailable')
+   if(next.repo){
+    if(source.meta.repo!==next.repo||!source.meta.revision)throw Error('Check the trained base model and revision')
+    next.revision=source.meta.revision
+   }
+   next.parent=source.id
+  }
   next.remote=true
   if(starting)throw Error('Training is starting')
   starting=true

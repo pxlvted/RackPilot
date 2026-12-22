@@ -4,6 +4,26 @@ const {randomUUID}=require('node:crypto')
 const file='model-cards.json'
 module.exports=function modelCards(nodes,connect,api){
  const cards=read(file,[])
+ for(const c of cards)c.installed??=c.retry?{id:c.run}:c.output
+ function publish(c,format){
+  if(c.installed&&c.installed.id!==c.run)c.previous=[...(c.previous||[]),c.installed.id]
+  c.installed={id:c.run,format}
+ }
+ function register(run){
+  if(cards.some(c=>c.run===run.id))return
+  const format=run.repo?undefined:run.scratch==='q4'?'gguf':'pt'
+  const installed={id:run.id,format}
+  const card={id:randomUUID(),name:run.name,description:'',run:run.id,base:run.repo,
+   scratch:run.repo?false:run.scratch||true,steps:run.steps,status:'Ready',installed,
+   output:format?installed:undefined,trainingLog:run.log}
+  save(file,[...cards,card])
+  cards.push(card)
+ }
+ function identify(id){
+  if(!id)return
+  const c=cards.find(c=>c.installed?.id===id||c.previous?.includes(id))
+  if(c)return {title:c.name,previous:c.installed.id!==id}
+ }
  let busy=false,preparing,cancel
  function record(c,message){
   c.log=[...(c.log||[]).slice(-199),new Date().toISOString()+' '+message]
@@ -41,7 +61,15 @@ module.exports=function modelCards(nodes,connect,api){
    if(c.scratch){
     const format=c.scratch==='q4'?'gguf':'pt'
     if(!pool.objects().some(o=>o.id===c.run&&o.name==='model.'+format))throw Error('Missing trained model')
+    publish(c,format)
     c.output={id:c.run,format}
+    c.status='Ready'
+    return
+   }
+   if(!pool.objects().some(o=>o.id===c.run&&o.name==='adapter_config.json'))throw Error('Missing trained adapter')
+   publish(c)
+   if(!c.pin){
+    delete c.output
     c.status='Ready'
     return
    }
@@ -93,10 +121,14 @@ module.exports=function modelCards(nodes,connect,api){
   if(!c||busy)throw Error('Choose a saved card and finish any active build first.')
   if(a.op==='cards:retry'&&c.retry){finish(c);return {}}
   if(a.op!=='cards:train'||!c.description.trim())throw Error('Save a model brief first.')
-  const repo=c.repo||(typeof a.repo==='string'?a.repo.trim():a.repo)
+  const parent=c.installed
+  const requested=typeof a.repo==='string'?a.repo.trim():a.repo
+  const repo=parent?(parent.format?'':c.repo||c.base):c.repo||requested
+  if(parent&&(!parent.format&&!repo||requested&&requested!==repo||a.parent!==parent.id))
+   throw Error('Fine-tune the installed version. Refresh the model card first.')
   if(repo!==undefined&&repo!==''&&(typeof repo!=='string'||!/^[a-zA-Z0-9][\w.-]*\/[a-zA-Z0-9][\w.-]*$/.test(repo)||repo.includes('..')||repo.includes('--')||repo.length>160))throw Error('Use a Hugging Face owner/model ID')
   const store=repo&&library.server(nodes)
-  if(repo&&(!store||store.pin!==a.pin))throw Error('Check model storage and reopen training.')
+  if(repo&&(!store&&!parent||store&&store.pin!==a.pin))throw Error('Check model storage and reopen training.')
   if((await api({op:'progress'})).active||busy||c.active)throw Error('Training already active')
   if(!cards.includes(c))throw Error('Card was deleted')
   busy=true
@@ -139,27 +171,29 @@ module.exports=function modelCards(nodes,connect,api){
     const {text,steps}=examples
     c.status='Starting training'
     record(c,c.status+' - '+steps+' steps')
-    const run=await api({op:'train',repo:repo||undefined,pins:a.pins,steps,scratch:repo?undefined:'q4',allowCPU:a.allowCPU,name:c.name,text})
-    Object.assign(c,{active:true,pin:repo?store.pin:undefined,run:run.id,base:repo,scratch:repo?false:'q4',steps,status:'Training',retry:false})
+    const run=await api({op:'train',parent:parent?.id,repo:repo||undefined,pins:a.pins,steps,scratch:repo||parent?.format==='pt'?undefined:'q4',allowCPU:a.allowCPU,name:c.name,text})
+    Object.assign(c,{active:true,pin:repo?store?.pin:undefined,run:run.id,base:repo,scratch:repo?false:parent?.format==='pt'?true:'q4',steps,status:'Training',retry:false})
     persist()
     finish(c)
    }
   }catch(e){busy=false;preparing=null;throw e}
  }
  async function download(id,variant,res){
-  const output=cards.find(c=>c.output?.id===id)?.output
+  const card=cards.find(c=>c.output?.id===id)
+  const output=card?.output
   if(!output)throw Error('Unknown export')
+  const filename=encodeURIComponent(card.name.toWellFormed().replace(/[\\/<>:"|?*]/g,'_')).replace(/'/g,'%27')
   if(output.format==='pt'||output.format==='gguf'){
    if(variant!==(output.format==='pt'?'pt':'Q4_0'))throw Error('Unknown format')
    const data=await require('./pool').get(id,'model.'+output.format)
-   res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Length':data.length,'Content-Disposition':'attachment; filename="'+id+(output.format==='pt'?'.pt':'-Q4_0.gguf')+'"'})
+   res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Length':data.length,'Content-Disposition':"attachment; filename*=UTF-8''"+filename+(output.format==='pt'?'.pt':'-Q4_0.gguf')})
    return res.end(data)
   }
   if(variant==='pt'||variant==='Q4_0')throw Error('Unknown format')
   await source(output.pin,async send=>{
    const {size}=await send({op:'artifact',id,variant})
    if(!Number.isSafeInteger(size)||size<=4)throw Error('Missing file')
-   res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Length':size,'Content-Disposition':'attachment; filename="'+id+'-'+variant+'.gguf"'})
+   res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Length':size,'Content-Disposition':"attachment; filename*=UTF-8''"+filename+'-'+variant+'.gguf'})
    for(let offset=0;offset<size;){
     if(res.destroyed)return
     const chunk=Buffer.from((await send({op:'read',name:variant,offset})).data,'base64')
@@ -170,5 +204,5 @@ module.exports=function modelCards(nodes,connect,api){
    res.end()
   })
  }
- return {handle,download,busy:()=>busy,resume(){const c=cards.find(x=>x.active);if(c)finish(c)}}
+ return {handle,download,register,identify,busy:()=>busy,resume(){const c=cards.find(x=>x.active);if(c)finish(c)}}
 }

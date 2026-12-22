@@ -86,7 +86,7 @@ async function check(){
   await p.route('**/api',route=>{
    const a=route.request().postDataJSON()
    if(a.op==='list')return route.fulfill({json:[{...node,online:true,chatPipeline:true,scratchChat:true}]})
-   if(a.op==='cards:list')return route.fulfill({json:{store:{},cards:[{id:'card',name:'Fixture',status:'Ready',output:{id:'trained',format:'gguf'}}]}})
+   if(a.op==='cards:list')return route.fulfill({json:{store:{},cards:[{id:'card',name:'Fixture',description:'Brief',status:'Ready',installed:{id:'trained',format:'gguf'},output:{id:'trained',format:'gguf'}}]}})
    if(a.op==='chat:load'){
     loaded=a
     return route.fulfill({json:{active:true,status:'Ready',messages:[],trained:{title:'Fixture'}}})
@@ -95,6 +95,11 @@ async function check(){
   })
   await p.reload()
   await p.click('button[data-page=Models]')
+  assert.equal(await p.getByText('Train & export',{exact:true}).count(),0)
+  await p.locator('.library-card').getByText('Fine-tune').click()
+  await p.waitForSelector('#cardMode')
+  assert.equal(await p.locator('#cardBase').count(),0)
+  await p.keyboard.press('Escape')
   await p.locator('.library-card').getByText('Run & chat').click()
   await p.click('#submit')
   await p.waitForSelector('#hostName:text("Fixture")')

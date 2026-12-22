@@ -67,7 +67,7 @@ function team(visible=visibleNodes(demo?samples:real)){
  }
  if(r.stages){
   const summary=$('training').querySelector('progress + p')
-  if(summary)summary.innerHTML=esc(r.repo)+' · Automatic placement'
+  if(summary)summary.innerHTML=esc(r.name||r.repo)+' · Automatic placement'
   summary?.insertAdjacentHTML('afterend','<div class="assignments">'+stageDetails(r.stages)+'</div>')
  }
  if(r.active&&r.savedAt)$('training').insertAdjacentHTML('beforeend','<p>'+(r.restored?'Restored from disk · ':'')+'Step '+Number(r.step)+' saved to disk at '+new Date(r.savedAt).toLocaleTimeString()+' · '+Number(r.recoveries||0)+' redistribution attempts</p>')

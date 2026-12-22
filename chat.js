@@ -41,7 +41,10 @@ async function restore(id,workers,info){
   }
  }
 }
-module.exports=function chat(nodes,connect,probe){
+module.exports=function chat(nodes,connect,probe,identify=()=>{}){
+ function models(){
+  return adapters().map(m=>({...m,...identify(m.id)})).filter(m=>!m.previous)
+ }
  let session=disk.read('chat')
  let writing=Promise.resolve(),starting=false,published
  function checkpoint(s){
@@ -151,20 +154,20 @@ module.exports=function chat(nodes,connect,probe){
   }
  }
  return async function handle(a){
-  if(a.op==='chat:adapters')return adapters()
+  if(a.op==='chat:adapters')return models()
   if(a.op==='chat:load'){
    if(session?.active)throw Error('Unload the current model first')
    if(!Array.isArray(a.pins)||a.pins.length===0||new Set(a.pins).size!==a.pins.length)throw Error('Select one or more distinct computers')
    const selected=a.pins.map(pin=>nodes.find(n=>n.pin===pin))
    if(selected.includes(undefined))throw Error('Unknown computer')
-   const model=a.adapter?adapters().find(x=>x.id===a.adapter):null
+   const model=a.adapter?models().find(x=>x.id===a.adapter):null
    if(a.adapter&&!model)throw Error('Trained model unavailable')
    const trained=model?.format?model:undefined,adapter=trained?null:model
    if(trained&&selected.length!==1)throw Error('Select one worker for a scratch model')
    const repo=trained?undefined:adapter?.repo||a.repo
    if(!trained&&(typeof repo!=='string'||!/^\w[\w.-]*\/\w[\w.-]*$/.test(repo)||repo.includes('..')||repo.length>160))throw Error('Enter a Hugging Face owner/model ID')
    if(a.localRevision&&(!/^[a-f0-9]{40,64}$/.test(a.localRevision)||model))throw Error('Invalid cached revision')
-   const next={chat:true,trained,localOnly:!!a.localRevision,id:randomUUID(),repo,name:'Chat · '+(trained?.title||repo),adapter:adapter?.id,revision:adapter?.revision||a.localRevision,active:true,status:'Connecting',messages:[],tokens:0,pins:a.pins,allowCPU:a.allowCPU===true,excludedPins:nodes.filter(n=>!a.pins.includes(n.pin)).map(n=>n.pin)}
+   const next={chat:true,trained,localOnly:!!a.localRevision,id:randomUUID(),repo,name:'Chat · '+(model?.title||repo),modelName:model?.title,adapter:adapter?.id,revision:adapter?.revision||a.localRevision,active:true,status:'Connecting',messages:[],tokens:0,pins:a.pins,allowCPU:a.allowCPU===true,excludedPins:nodes.filter(n=>!a.pins.includes(n.pin)).map(n=>n.pin)}
    if(starting)throw Error('Model is loading')
    starting=true;session=next
    try{await checkpoint(next)}catch(e){if(session===next)session=null;throw e}finally{starting=false}
@@ -188,6 +191,8 @@ module.exports=function chat(nodes,connect,probe){
    }
   }
   const {ctl,pending,...state}=s
+  state.modelName=identify(s.adapter||s.trained?.id)?.title||s.modelName
+  if(state.modelName)state.name='Chat - '+state.modelName
   if(published?.id===s.id){
    state.messages=published.messages
    state.tokens=published.tokens
@@ -198,3 +203,5 @@ module.exports=function chat(nodes,connect,probe){
 }
 
 
+
+module.exports.restore=restore

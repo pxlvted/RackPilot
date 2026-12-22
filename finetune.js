@@ -15,6 +15,9 @@ module.exports=async function finetune(run,workers,data,pool,saved,ctl,commit,so
  if(saved.layers){
   run.status='Restoring optimizer and adapters'
   await snapshot(saved.layers)
+ }else if(run.parent){
+  run.status='Loading trained adapter'
+  await require('./chat').restore(run.parent,workers,info)
  }
  ctl.ready()
  run.status='Fine-tuning LoRA'
@@ -51,7 +54,7 @@ module.exports=async function finetune(run,workers,data,pool,saved,ctl,commit,so
  await pool.put(run,'adapter_config.json',Buffer.from(JSON.stringify({
   peft_type:'LORA',task_type:'CAUSAL_LM',base_model_name_or_path:run.repo,revision:run.revision,
   inference_mode:true,r:8,lora_alpha:16,lora_dropout:0,bias:'none',target_modules:['q_proj','v_proj']
- },null,2)),{repo:run.repo,revision:run.revision})
+ },null,2)),{repo:run.repo,revision:run.revision,title:run.name})
  if(!run.active)return
  run.file='workers://'+run.id;run.status='Completed'
 }

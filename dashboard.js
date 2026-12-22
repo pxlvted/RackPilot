@@ -113,7 +113,12 @@ async function api(a,user){
   if(!resp.ok)throw Error('Hub search unavailable. Enter a repository ID directly.')
   return (await resp.json()).map(m=>m.id)
  }
- if(['progress','cancel','train'].includes(a.op))return training(a)
+ if(a.op==='progress'){
+  const run=await training(a)
+  const model=cards.identify(run.id)
+  return model?{...run,name:model.title}:run
+ }
+ if(['cancel','train'].includes(a.op))return training(a)
  if(a.op==='list')return Promise.all(nodes.map(async n=>({...n,...await workerStatus.list(n),name:n.name,hostLogin:hostSSH.exists(n)})))
 
  if(a.op==='host:targets')return nodes.filter(n=>n.tunnel).map(n=>({
@@ -162,12 +167,14 @@ async function api(a,user){
   return run(target,a)
  }
  if(a.op==='models:list'){
+  const trained=await chat({op:'chat:adapters'})
   const store=library.server(nodes)
   if(store&&store!==n){
    const [local,remote]=await Promise.all([run(n,a),run(store,a).catch(()=>null)])
-   if(remote?.rows)return {...local,shared:remote.rows,task:remote.task,server:store.name}
-   return {...local,storageError:remote?.error||'Storage server offline'}
+   if(remote?.rows)return {...local,trained,shared:remote.rows,task:remote.task,server:store.name}
+   return {...local,trained,storageError:remote?.error||'Storage server offline'}
   }
+  return {...await run(n,a),trained}
  }
  if(a.op==='drives:scan'||a.op==='drives:share')return hostDrive(n,a)
  if(['models:delete','models:download','remove','start','stop'].includes(a.op)&&updates.locked(n.pin))throw Error('Worker update in progress')
@@ -226,8 +233,8 @@ wss.on('error',e=>{if(e.code==='EADDRINUSE')process.exit(98);throw e})
 server.listen(port,'127.0.0.1',()=>{
  require('./pool').init(nodes,connect,run)
  const jobConnect=async n=>{const c=await connect(n);watch(n);return c}
- training=require('./training')(nodes,jobConnect,run)
- chat=require('./chat')(nodes,jobConnect,run)
+ training=require('./training')(nodes,jobConnect,run,cards.register)
+ chat=require('./chat')(nodes,jobConnect,run,cards.identify)
  cards.resume()
  console.log(origin)
  if(process.env.RACK_NETWORK==='1'||(port===3080&&!process.env.RACK_HOME&&process.env.RACK_NETWORK!=='0')){

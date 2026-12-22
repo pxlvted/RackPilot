@@ -49,7 +49,14 @@ async function test(){
   const item=(await api('chat:adapters')).find(m=>m.id===run.id)
   assert.equal(item.title,'Fixture')
   assert.equal(item.format,scratch?'gguf':'pt')
-  const session=await api('chat:load',{pins,adapter:item.id})
+  const next=await api('train',{pins,scratch,parent:item.id,steps:1,name:'Fixture',text:'Additional data '.repeat(12)})
+  assert(next.active,next.error)
+  const completed=await until('progress','Completed')
+  assert.equal(completed.parent,item.id)
+  await new Promise(resolve=>setTimeout(resolve,1200))
+  const inventory=await api('models:list',{pin:pins[0]})
+  assert(inventory.trained.some(m=>m.id===next.id&&m.title==='Fixture'))
+  const session=await api('chat:load',{pins,adapter:next.id})
   assert(session.active,session.error)
   const id=session.id
   await until('chat:state','Ready')
@@ -65,7 +72,7 @@ async function test(){
   await new Promise(resolve=>setTimeout(resolve,1200))
  }
 }
-const timer=setTimeout(()=>{children.forEach(p=>p.kill());process.exit(1)},350000)
+const timer=setTimeout(()=>{children.forEach(p=>p.kill());process.exit(1)},600000)
 test().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>{clearTimeout(timer);children.forEach(p=>p.kill())})
 
 

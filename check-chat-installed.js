@@ -12,7 +12,7 @@ async function test(){
     selected:new Set(),state:()=> 'Idle',esc:String,memoryLabel:()=>'',stageDetails:()=>'',
     real:['a','b'].map(pin=>({pin,name:pin,chatPipeline:true})),
     api:async(op,data)=>{
-     if(op==='chat:adapters')return [{repo:'sample/adapter',id:'adapter'}]
+     if(op==='chat:adapters')return [{repo:'sample/adapter',id:'adapter',title:'My model'}]
      if(op==='models:settings')return window.store||{}
      if(op==='models:list')return {rows:[{repo:data.pin==='store'?'sample/shared':'sample/local',
       revisions:(data.pin==='a'?['a','b']:['b']).map(x=>x.repeat(40))}]}
@@ -25,10 +25,13 @@ async function test(){
   await p.selectOption('#chatAdapter','installed')
   assert(await p.isDisabled('#host'))
   await p.check('#chatNodes input[value=a]')
-  assert.equal(await p.locator('#chatCached option').count(),3)
+  assert.equal(await p.locator('#chatCached option').count(),4)
   await p.check('#chatNodes input[value=b]')
-  assert.equal(await p.locator('#chatCached option').count(),2)
-  await p.selectOption('#chatCached',{index:1})
+  assert.equal(await p.locator('#chatCached option').count(),3)
+  await p.selectOption('#chatCached',{label:'My model'})
+  await p.click('#host')
+  assert.equal(await p.evaluate(()=>window.load.adapter),'adapter')
+  await p.selectOption('#chatCached','sample/local@'+'b'.repeat(40))
   await p.click('#host')
   const load=await p.evaluate(()=>window.load)
   assert.deepEqual(load.pins,['a','b'])

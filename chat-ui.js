@@ -34,6 +34,15 @@ async function scanChatModels(){
  try{
   const pin=pins[0]||real[0]?.pin
   if(!pin){info.textContent='Pair a computer to browse installed models.';return}
+  const trained=await api('chat:adapters')
+  if(request!==cacheRequest||demo)return
+  for(const m of trained)list.add(new Option(m.title||m.repo,'trained:'+m.id))
+  if(trained.length){
+   list.disabled=false
+   list.value=previous
+   if(!list.value)list.selectedIndex=0
+   populateNodes()
+  }
   const store=await api('models:settings',{pin})
   if(request!==cacheRequest||demo)return
   if(!store.pin&&!pins.length){
@@ -52,9 +61,9 @@ async function scanChatModels(){
    list.add(new Option(repo+' · '+rev.slice(0,12),key))
   }
   if(keys.includes(previous))list.value=previous
-  list.disabled=!keys.length
+  list.disabled=!keys.length&&!trained.length
   info.textContent=(store.pin?'Shared library on '+store.name:'Available on all selected computers')+
-   (keys.length?'':' · No runnable models found.')
+   (keys.length||trained.length?'':' · No runnable models found.')
   populateNodes()
  }catch(e){if(request===cacheRequest)info.textContent=e.message}
 }
@@ -70,7 +79,7 @@ function paintChat(s){
  const live=!!s.active,ready=s.status==='Ready',writing=s.status==='Generating'
  $('chatSetup').hidden=live;$('hosted').hidden=!live
  $('chatStatus').textContent=(s.status||'Unloaded')+(s.tokens?' · '+s.tokens+' tokens':'')+(s.recoveries?' · '+s.recoveries+' redistribution attempts':'')
- $('hostName').textContent=(s.trained?.title||s.repo||'')+(s.adapter?' + LoRA':'')
+ $('hostName').textContent=s.modelName||s.trained?.title||s.repo||''
  $('chatSaved').textContent=s.savedAt?(s.restored?'Restored · ':'')+'Saved to disk at '+new Date(s.savedAt).toLocaleTimeString():''
  $('stages').innerHTML=stageDetails(s.stages||[])
  $('chatError').textContent=s.reason||s.storageWarning||''
@@ -106,7 +115,7 @@ async function visitChat(){
  await chatAction('state')
  if(!can('host'))return
  try{
-  const adapters=await api('chat:adapters').catch(e=>{$('chatError').textContent=e.message;return []})
+  const adapters=can('models')?[]:await api('chat:adapters').catch(e=>{$('chatError').textContent=e.message;return []})
   const previous=$('chatAdapter').value
   $('chatAdapter').replaceChildren(new Option('Hugging Face base model',''),...adapters.map(a=>new Option((a.title||a.repo)+' · '+new Date(a.date).toLocaleString(),a.id)))
   if(can('models'))$('chatAdapter').add(new Option('Installed models','installed'),1)
@@ -136,6 +145,7 @@ $('chatMatches').onchange=()=>{if($('chatMatches').value)$('chatRepo').value=$('
 $('host').onclick=()=>{
  const adapter=$('chatAdapter').value,options={pins:chatPins(),allowCPU:$('chatCpu').checked}
  if(adapter==='installed'){
+  if($('chatCached').value.startsWith('trained:'))return chatAction('load',{...options,adapter:$('chatCached').value.slice(8)})
   const [repo,localRevision]=$('chatCached').value.split('@')
   if(localRevision)return chatAction('load',{...options,repo,localRevision})
   return

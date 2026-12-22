@@ -18,6 +18,7 @@ const chunks=[],provider=require('node:http').createServer(async(req,res)=>{
  res.end(JSON.stringify({choices:[{message:{content:(JSON.parse(body).messages[0].content.includes('STEPS: N')?'STEPS: 37\n':'')+'User: Hello\nAssistant: Welcome to the test. '.repeat(4)}}]}))
 })
 let fail=true,run={}
+pool.objects=()=>[{id:run.id,name:'adapter_config.json'}]
 require('./channel')
 require.cache[require.resolve('./channel')].exports=async node=>{
  assert.equal(node.pin,'store')
@@ -42,10 +43,10 @@ async function test(){
   assert.equal(a.op,'train')
   assert.match(a.text,/^User: Hello/)
   assert.equal(a.scratch,a.repo?undefined:'q4')
-  return run={id:randomUUID(),repo:a.repo,steps:a.steps,status:'Completed',active:false}
+  return run={id:randomUUID(),parent:a.parent,repo:a.repo,steps:a.steps,status:'Completed',active:false}
  })
  await lib.handle({op:'cards:save',name:'Test',description:'# Example'})
- const card=(await lib.handle({op:'cards:list'})).cards[0]
+ let card=(await lib.handle({op:'cards:list'})).cards[0]
  await lib.handle({op:'cards:train',id:card.id,description:card.description,revision:settings.revision,pin:'store',repo:'test/base',pins:['worker'],steps:1},user)
  for(let i=0;i<150&&!card.log.some(line=>line.includes('HTTP 503'));i++)await new Promise(r=>setTimeout(r,10))
  assert(card.log.some(line=>line.includes('HTTP 503')))
@@ -59,6 +60,19 @@ async function test(){
  let data=''
  await lib.download(card.output.id,'F16',Object.assign(new Writable({write(b,e,cb){data+=b;cb()}}),{writeHead(){}}))
  assert.equal(data,'GGUFtest')
+ const first=card.output.id
+ const tune={op:'cards:train',id:card.id,description:card.description,revision:settings.revision,pin:'store',pins:['worker'],steps:1}
+ await assert.rejects(lib.handle(tune,user),/Fine-tune/)
+ await assert.rejects(lib.handle({...tune,parent:first,repo:'different/base'},user),/Fine-tune/)
+ await lib.handle({...tune,parent:first},user)
+ while(lib.busy())await new Promise(r=>setImmediate(r))
+ assert.equal(run.parent,first)
+ assert.equal(run.repo,'test/base')
+ assert(lib.identify(first).previous)
+ await lib.handle({op:'cards:save',id:card.id,name:'Renamed',description:card.description})
+ assert.equal(lib.identify(run.id).title,'Renamed')
+ await lib.handle({op:'cards:save',name:'Scratch',description:'# Example'})
+ card=(await lib.handle({op:'cards:list'})).cards[1]
  require('./model-store').configure(nodes,nodes[0],{server:false})
  pool.objects=()=>[{id:run.id,name:'model.gguf'}]
  pool.get=async(id,name)=>{
@@ -69,8 +83,10 @@ async function test(){
  const request={op:'cards:train',id:card.id,description:card.description,revision:settings.revision,pins:['worker'],steps:1}
  await assert.rejects(lib.handle({...request,repo:'bad'},user),/owner/)
  for(const repo of [undefined,'','  ']){
-  await lib.handle({...request,repo,steps:repo===undefined?1:undefined},user)
+  const parent=card.installed?.id
+  await lib.handle({...request,parent,repo,steps:repo===undefined?1:undefined},user)
   while(lib.busy())await new Promise(r=>setImmediate(r))
+  assert.equal(run.parent,parent)
   assert.equal(run.repo,undefined)
   assert.equal(run.steps,repo===undefined?1:37)
   assert.equal(card.status,'Ready')
@@ -81,13 +97,21 @@ async function test(){
   assert.equal(result,'checkpoint')
  }
  unavailable=true
- await lib.handle(request,user)
+ await lib.handle({...request,parent:card.installed.id},user)
  await lib.handle({op:'cards:stop',id:card.id},user)
  while(lib.busy())await new Promise(r=>setImmediate(r))
  assert.equal(card.status,'Stopped')
  unavailable=false
  const manual=await require('./assistant').examples(user,card.description,settings.revision,99,false,1)
  assert.equal(manual.steps,99)
+ const manualRun={id:randomUUID(),name:'Manual',steps:1}
+ lib.register(manualRun)
+ lib.register(manualRun)
+ const imported=(await lib.handle({op:'cards:list'})).cards.filter(c=>c.installed?.id===manualRun.id)
+ assert.equal(imported.length,1)
+ assert.equal(imported[0].installed.format,'pt')
+ assert.equal(lib.identify(manualRun.id).title,'Manual')
+ assert.equal(lib.identify(undefined),undefined)
  console.log('LoRA export, retry, scratch training and downloads passed with simulated workers')
 }
 provider.listen(0,'127.0.0.1',()=>test().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>provider.close()))
