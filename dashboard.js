@@ -13,14 +13,32 @@ async function connect(n){
  c.connect({sock:outer?.stream,host:n.host,port:n.port,hostVerifier:b=>hash(b)===n.pin,readyTimeout:30000,keepaliveInterval:10000,keepaliveCountMax:12,username:'pilot',privateKey:key.private})
  })
 }
+const bandwidth=require('./bandwidth')
+const watching=new WeakMap()
+function watch(n){
+ clearTimeout(watching.get(n))
+ watching.set(n,setTimeout(()=>{
+  if(nodes.includes(n))run(n,{op:'status'}).catch(()=>{})
+ },15000).unref())
+}
 async function run(n,a){
+ const started=performance.now()
  const c=await connect(n)
+ if(a.op==='status')a={op:'status',handshake:performance.now()-started}
+ if(['start','models:download'].includes(a.op))watch(n)
  try{return await new Promise((resolve,reject)=>{
  const timer=setTimeout(()=>reject(Error('Request timed out')),['status','logs','stop','models:list','models:delete','models:download','inventory','storage','volumes','start'].includes(a.op)?30000:8000)
  c.once('close',()=>{clearTimeout(timer);reject(Error('Offline'))})
  c.exec(JSON.stringify(a),(err,s)=>{
  if(err)return reject(err)
- let out='';s.on('error',reject).on('data',b=>out+=b).on('end',()=>{clearTimeout(timer);try{resolve(JSON.parse(out))}catch{reject(Error('Invalid reply'))}})
+ let out='';s.on('error',reject).on('data',b=>out+=b).on('end',()=>{clearTimeout(timer);try{
+  const result=JSON.parse(out)
+  if(a.op==='status'){
+   bandwidth.setRate(n,result.bandwidth?.limit)
+   if(result.job?.running||result.transferring)watch(n)
+  }
+  resolve(result)
+ }catch{reject(Error('Invalid reply'))}})
  })
  })}finally{c.end()}
 }

@@ -45,7 +45,7 @@ async function serve(stream,a){
   if(!stat.isFile()||stat.size!==a.size)throw Error('Missing or incomplete object')
   if(a.mode==='get'){
    const data=await fs.readFile(file)
-   stream.write('{"ok":true}\n');return stream.end(data)
+   stream.write('{"ok":true}\n');await require('./bandwidth').write(stream,data);return stream.end()
   }
   if(a.mode==='remove')await fs.unlink(file)
   if(a.mode==='verify'){

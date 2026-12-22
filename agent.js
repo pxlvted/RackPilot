@@ -3,6 +3,20 @@ const host=keys('host'),port=Number(process.env.AGENT_PORT||7822),win=process.pl
 let owner=read('owner'),code=crypto.randomBytes(16).toString('base64url'),expiry=Date.now()+900000
 if(process.argv.includes('--reset')){save('owner',null);owner=null}
 let attached,job=null,log='',metrics={resumable:true,modelRelay:true,workerVersion:require('./worker-version.json'),elastic:true,chatPipeline:true,hfPipeline:true,sharedTraining:true,name:os.hostname(),platform:os.type(),cores:os.cpus().length,total:os.totalmem()}
+const bandwidth=require('./bandwidth'),link=bandwidth.monitor()
+const rateFile=require('path').join(require('./common').home,'transfer-rate')
+let savedRate
+async function measure(){
+ let rows=[]
+ try{rows=await si.networkStats('*')}catch{}
+ const report=metrics.bandwidth=link.sample(rows)
+ bandwidth.setRate(bandwidth.local,report.limit)
+ if(report.limit!==savedRate){
+  try{save('transfer-rate',report.limit);savedRate=report.limit}catch{}
+ }
+ setTimeout(measure,5000)
+}
+measure()
 async function sample(){
  try{
  const [load,mem,disks]=await Promise.all([si.currentLoad(),si.mem(),si.fsSize()])
@@ -18,7 +32,7 @@ function terminate(p){if(win)cp.execFile('taskkill',['/PID',String(p.pid),'/T','
 const storage=require('./storage')
 async function jobEnv(){
  const p=await storage.paths(),path=require('path')
- return {...process.env,RACK_OUTPUT:p.output,RACK_DATA:p.data,RACK_MODELS:p.models,RACK_CACHE:p.cache,
+ return {...process.env,RACK_RATE_FILE:rateFile,RACK_OUTPUT:p.output,RACK_DATA:p.data,RACK_MODELS:p.models,RACK_CACHE:p.cache,
   HF_HUB_CACHE:p.models,HUGGINGFACE_HUB_CACHE:p.models,HF_DATASETS_CACHE:p.data,
   HF_XET_CACHE:path.join(p.cache,'xet'),HF_ASSETS_CACHE:path.join(p.cache,'assets'),
   TORCH_HOME:path.join(p.cache,'torch'),TMPDIR:p.cache,TEMP:p.cache,TMP:p.cache}
@@ -80,6 +94,7 @@ function worker(stream,a,env){
  })
 }
 function action(a,env){
+ if(a.op==='status')link.feedback(a.handshake)
  if(a.op==='start'){
  if(job?.running)throw Error('A job is already running')
  if(!a.command?.trim())throw Error('Enter a command')
@@ -88,7 +103,7 @@ function action(a,env){
  const append=b=>log=(log+b).slice(-16000)
  p.stdout.on('data',append);p.stderr.on('data',append);p.on('error',e=>append(e.message));p.on('close',(exit,signal)=>{job.running=false;job.exit=signal||exit})
  }else if(a.op==='stop'&&job?.running){if(job.library)throw Error('Model operation in progress');if(job.updating)throw Error('Update in progress');if(job.shared)job.process.kill();else terminate(job.process)}
- return {...metrics,uptime:os.uptime(),job:job&&{...job,process:undefined},log:a.op==='logs'?log:undefined}
+ return {...metrics,transferring:readers>0,uptime:os.uptime(),job:job&&{...job,process:undefined},log:a.op==='logs'?log:undefined}
 }
 new Server({hostKeys:[host.private]},client=>{
  client.on('error',()=>{})

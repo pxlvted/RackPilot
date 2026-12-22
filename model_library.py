@@ -58,6 +58,8 @@ def inspect(folder):
 
 def download(repo,revision=None,progress=True):
     if not valid(repo): raise ValueError('Use a Hugging Face owner/model ID')
+    import rack_bandwidth
+    rack_bandwidth.install()
     from huggingface_hub import model_info,hf_hub_download
     info=model_info(repo,revision=revision,files_metadata=True)
     def fetch(name):

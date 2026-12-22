@@ -44,7 +44,10 @@ module.exports=function open(node,run,connect,sessions,onFailure,mode){
    if(message!=='Stopped')onFailure?.(failure)
   }
   sessions.add({end:()=>finish('Stopped')})
-  function timeout(){return setTimeout(()=>finish('Worker timed out'),run.repo?3600000:120000)}
+  function timeout(){return setTimeout(()=>finish('Worker timed out'),run.repo?3600000:600000)}
+  function transmit(s,line){
+   require('./bandwidth').write(s,line,node,()=>stream===s&&!failure).catch(()=>s.destroy())
+  }
   function request(msg){
    if(failure)return Promise.reject(failure)
    if(pending)return Promise.reject(Error('Concurrent worker requests'))
@@ -56,7 +59,7 @@ module.exports=function open(node,run,connect,sessions,onFailure,mode){
    const line=(++sequence)+' '+JSON.stringify(msg)+'\n'
    return new Promise((ok,no)=>{
     pending={line,resolve:ok,reject:no,timer:stream?timeout():null}
-    stream?.write(line)
+    if(stream)transmit(stream,line)
    })
   }
   async function dial(resume){
@@ -102,7 +105,7 @@ module.exports=function open(node,run,connect,sessions,onFailure,mode){
       deadline=null
       stream=s
       request.solo=result.solo
-      if(pending){pending.timer=timeout();s.write(pending.line)}
+      if(pending){pending.timer=timeout();transmit(s,pending.line)}
       resolve(request)
       return
      }

@@ -4,6 +4,9 @@ module.exports=function resumableWorker(p,training=false){
  const solo=training?require('./solo-training')(p):null
  let autonomous=false
  let current,expiry,sequence=0,reply='',output='',closed=false
+ function send(stream){
+  if(stream)require('./bandwidth').write(stream,reply,undefined,()=>current===stream&&!closed).catch(()=>stream.destroy())
+ }
  function stop(){
   closed=true
   clearTimeout(expiry)
@@ -15,7 +18,7 @@ module.exports=function resumableWorker(p,training=false){
   if(!output.endsWith('\n'))return
   reply=output
   output=''
-  current?.write(reply)
+  send(current)
  })
  function attach(stream){
   if(closed)return stream.end('{"error":"Worker disconnected"}\n')
@@ -45,7 +48,7 @@ module.exports=function resumableWorker(p,training=false){
    const split=line.indexOf(' '),id=Number(line.slice(0,split))
    if(split<1||!Number.isSafeInteger(id)||id<1)return stop()
    if(id===sequence){
-    if(reply)stream.write(reply)
+    if(reply)send(stream)
     return
    }
    if(id!==sequence+1||(sequence&&!reply))return stop()
@@ -58,7 +61,7 @@ module.exports=function resumableWorker(p,training=false){
      if(message.op==='solo')autonomous=true
      reply=JSON.stringify(await solo.request(message))+'\n'
     }catch(e){reply=JSON.stringify({error:e.message})+'\n'}
-    if(!closed)current?.write(reply)
+    if(!closed)send(current)
    }
    respond()
   })

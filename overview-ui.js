@@ -73,7 +73,12 @@ function showOverview(n,onLogs,initial='overview'){
    ['Link',v.operstate],['Type',v.type],['Speed',quantity(v.speed,'Mbps')],['IPv4',v.ip4],['IPv6',v.ip6],['MAC',v.mac],
    ['Received',size(v.rx)],['Sent',size(v.tx)]
   ])).join('')
-  $('ov-network').innerHTML=network?'<div class="ov-layout">'+network+'</div>':empty('No network interfaces reported.')
+  const link=live.bandwidth
+  const speed=v=>valid(v)?quantity(v*8/1e6,'Mbps'):null
+  const traffic=link?panel(live.delayed?'Transfer limits (last report)':'Automatic transfer limits',[
+   ['Receive traffic',speed(link.rx)],['Send traffic',speed(link.tx)],['Bulk transfer limit',speed(link.limit)],['SSH handshake',quantity(link.handshake,'ms')]
+  ]):''
+  $('ov-network').innerHTML=traffic||network?'<div class="ov-layout">'+traffic+network+'</div>':empty('No network interfaces reported.')
  }
  function fallback(){
   const v=currentNode()

@@ -2,6 +2,8 @@
 import sys, os, json, base64, random, math
 # This text-only worker does not need optional audio or vision extensions.
 sys.modules['torchaudio'] = sys.modules['torchvision'] = None
+import rack_bandwidth
+rack_bandwidth.install()
 import torch
 from torch import nn
 from transformers import AutoConfig, AutoTokenizer, AutoModelForCausalLM
