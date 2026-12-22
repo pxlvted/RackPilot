@@ -115,7 +115,7 @@ function training(nodes,connect,probe){
    if(!run.active)return
    const bytes=Buffer.from(checkpoint,'base64')
    if(run.scratch&&bytes.toString('ascii',0,4)!=='GGUF')throw Error('Invalid scratch GGUF')
-   const file=await pool.put(run,run.scratch?'model.gguf':'model.pt',bytes)
+   const file=await pool.put(run,run.scratch?'model.gguf':'model.pt',bytes,{title:run.name})
    if(!run.active)return
    run.file=file;run.status='Completed'
   }

@@ -72,7 +72,7 @@ def q4(t):
     return torch.cat((scale.half().view(torch.uint8), packed), 1).numpy().tobytes()
 
 
-def gguf(model):
+def gguf(model, layout=None):
     def pack(fmt, *values):
         return struct.pack('<' + fmt, *values)
 
@@ -108,9 +108,36 @@ def gguf(model):
         if not torch.isfinite(t).all():
             raise ValueError('Non-finite model weights')
         kind = 2 if t.ndim == 2 else 0
+        if layout is not None:
+            layout.append((param, len(data), kind))
         info.append(string(name) + pack('I', t.ndim) + pack('Q'*t.ndim, *reversed(t.shape))
                     + pack('IQ', kind, len(data)))
         data.extend(q4(t) if kind else t.numpy().tobytes())
         data.extend(bytes(-len(data) % 32))
     header = b'GGUF' + pack('IQQ', 3, len(info), len(meta)) + b''.join(meta + info)
-    return header + bytes(-len(header) % 32) + data
+    header += bytes(-len(header) % 32)
+    if layout is not None:
+        return header, len(data)
+    return header + data
+
+
+@torch.no_grad()
+def load_export(raw):
+    """Accept only the exact tensor layout and tokenizer written above."""
+    model = ScratchModel()
+    layout = []
+    header, size = gguf(model, layout)
+    start = len(header)
+    if len(raw) != start + size or raw[:start] != header:
+        raise ValueError('Unsupported Rackpilot scratch export')
+    for param, offset, kind in layout:
+        if kind == 2:
+            blocks = torch.frombuffer(raw, dtype=torch.uint8, offset=start+offset,
+                                      count=param.numel() // 32 * 18).view(-1, 18)
+            scales = blocks[:, :2].contiguous().view(torch.float16).float()
+            packed = blocks[:, 2:]
+            values = (torch.cat((packed & 15, packed >> 4), 1).float() - 8) * scales
+        else:
+            values = torch.frombuffer(raw, dtype=torch.float32, offset=start+offset, count=param.numel())
+        param.copy_(values.view_as(param))
+    return model

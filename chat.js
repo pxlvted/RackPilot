@@ -7,6 +7,11 @@ function folders(){return new Set([dir,...require('./common').read('export-folde
 function entries(folder){try{return fs.readdirSync(folder)}catch{return []}}
 function adapters(){
  const result=pool.objects().filter(o=>o.name==='adapter_config.json').map(o=>({id:o.id,date:new Date(o.date),...o.meta}))
+ for(const o of pool.objects()){
+  if(o.name!=='model.gguf'&&o.name!=='model.pt')continue
+  const format=o.name.slice(6)
+  result.push({id:o.id,date:new Date(o.date),format,title:o.meta?.title||(format==='pt'?'Byte GRU':'Scratch Transformer')})
+ }
  for(const dir of folders())for(const id of entries(dir)){
   if(!/^[a-f0-9-]{36}$/.test(id))continue
   try{
@@ -82,8 +87,16 @@ module.exports=function chat(nodes,connect,probe){
  }
  function load(s,selected,a,adapter){
   async function execute(workers,ctl){
-   const info=await require('./placement').place(s,workers,s.names,{allowCPU:a.allowCPU,adapter:!!adapter,revision:adapter?.revision})
-   if(adapter){s.status='Applying adapter';await restore(adapter.id,workers,info)}
+   if(s.trained){
+    s.status='Loading trained model'
+    const {id,format}=s.trained
+    const bytes=await pool.get(id,'model.'+format)
+    const ready=await workers[0]({op:'host',format,checkpoint:bytes.toString('base64')})
+    s.devices=[ready.device]
+   }else{
+    const info=await require('./placement').place(s,workers,s.names,{allowCPU:a.allowCPU,adapter:!!adapter,revision:adapter?.revision})
+    if(adapter){s.status='Applying adapter';await restore(adapter.id,workers,info)}
+   }
    ctl.ready()
    await checkpoint(s)
    while(s.active){
@@ -95,7 +108,7 @@ module.exports=function chat(nodes,connect,probe){
     await checkpoint(s)
    }
   }
-  const group=require('./elastic')(s,nodes,selected,connect,probe,execute)
+  const group=require('./elastic')(s,nodes,selected,connect,probe,execute,s.trained?1:Infinity)
   s.ctl=group.ctl
   group.done.catch(e=>close(s,e))
  }
@@ -144,12 +157,14 @@ module.exports=function chat(nodes,connect,probe){
    if(!Array.isArray(a.pins)||a.pins.length===0||new Set(a.pins).size!==a.pins.length)throw Error('Select one or more distinct computers')
    const selected=a.pins.map(pin=>nodes.find(n=>n.pin===pin))
    if(selected.includes(undefined))throw Error('Unknown computer')
-   const adapter=a.adapter?adapters().find(x=>x.id===a.adapter):null
-   if(a.adapter&&!adapter)throw Error('Adapter unavailable')
-   const repo=adapter?.repo||a.repo
-   if(typeof repo!=='string'||!/^\w[\w.-]*\/\w[\w.-]*$/.test(repo)||repo.includes('..')||repo.length>160)throw Error('Enter a Hugging Face owner/model ID')
-   if(a.localRevision&&(!/^[a-f0-9]{40,64}$/.test(a.localRevision)||adapter))throw Error('Invalid cached revision')
-   const next={chat:true,localOnly:!!a.localRevision,id:randomUUID(),repo,name:'Chat · '+repo,adapter:adapter?.id,revision:adapter?.revision||a.localRevision,active:true,status:'Connecting',messages:[],tokens:0,pins:a.pins,allowCPU:a.allowCPU===true,excludedPins:nodes.filter(n=>!a.pins.includes(n.pin)).map(n=>n.pin)}
+   const model=a.adapter?adapters().find(x=>x.id===a.adapter):null
+   if(a.adapter&&!model)throw Error('Trained model unavailable')
+   const trained=model?.format?model:undefined,adapter=trained?null:model
+   if(trained&&selected.length!==1)throw Error('Select one worker for a scratch model')
+   const repo=trained?undefined:adapter?.repo||a.repo
+   if(!trained&&(typeof repo!=='string'||!/^\w[\w.-]*\/\w[\w.-]*$/.test(repo)||repo.includes('..')||repo.length>160))throw Error('Enter a Hugging Face owner/model ID')
+   if(a.localRevision&&(!/^[a-f0-9]{40,64}$/.test(a.localRevision)||model))throw Error('Invalid cached revision')
+   const next={chat:true,trained,localOnly:!!a.localRevision,id:randomUUID(),repo,name:'Chat · '+(trained?.title||repo),adapter:adapter?.id,revision:adapter?.revision||a.localRevision,active:true,status:'Connecting',messages:[],tokens:0,pins:a.pins,allowCPU:a.allowCPU===true,excludedPins:nodes.filter(n=>!a.pins.includes(n.pin)).map(n=>n.pin)}
    if(starting)throw Error('Model is loading')
    starting=true;session=next
    try{await checkpoint(next)}catch(e){if(session===next)session=null;throw e}finally{starting=false}

@@ -70,7 +70,7 @@ function paintChat(s){
  const live=!!s.active,ready=s.status==='Ready',writing=s.status==='Generating'
  $('chatSetup').hidden=live;$('hosted').hidden=!live
  $('chatStatus').textContent=(s.status||'Unloaded')+(s.tokens?' · '+s.tokens+' tokens':'')+(s.recoveries?' · '+s.recoveries+' redistribution attempts':'')
- $('hostName').textContent=(s.repo||'')+(s.adapter?' + LoRA':'')
+ $('hostName').textContent=(s.trained?.title||s.repo||'')+(s.adapter?' + LoRA':'')
  $('chatSaved').textContent=s.savedAt?(s.restored?'Restored · ':'')+'Saved to disk at '+new Date(s.savedAt).toLocaleTimeString():''
  $('stages').innerHTML=stageDetails(s.stages||[])
  $('chatError').textContent=s.reason||s.storageWarning||''
@@ -108,7 +108,7 @@ async function visitChat(){
  try{
   const adapters=await api('chat:adapters').catch(e=>{$('chatError').textContent=e.message;return []})
   const previous=$('chatAdapter').value
-  $('chatAdapter').replaceChildren(new Option('Hugging Face base model',''),...adapters.map(a=>new Option(a.repo+' · '+new Date(a.date).toLocaleString(),a.id)))
+  $('chatAdapter').replaceChildren(new Option('Hugging Face base model',''),...adapters.map(a=>new Option((a.title||a.repo)+' · '+new Date(a.date).toLocaleString(),a.id)))
   if(can('models'))$('chatAdapter').add(new Option('Installed models','installed'),1)
   $('chatAdapter').value=previous
   if(!$('chatAdapter').value)$('chatAdapter').selectedIndex=0

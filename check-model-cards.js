@@ -82,6 +82,24 @@ async function check(){
   step++
   await p.waitForSelector('#log:text("Step 2")')
   await p.keyboard.press('Escape')
+  let loaded
+  await p.route('**/api',route=>{
+   const a=route.request().postDataJSON()
+   if(a.op==='list')return route.fulfill({json:[{...node,online:true,chatPipeline:true,scratchChat:true}]})
+   if(a.op==='cards:list')return route.fulfill({json:{store:{},cards:[{id:'card',name:'Fixture',status:'Ready',output:{id:'trained',format:'gguf'}}]}})
+   if(a.op==='chat:load'){
+    loaded=a
+    return route.fulfill({json:{active:true,status:'Ready',messages:[],trained:{title:'Fixture'}}})
+   }
+   return route.fallback()
+  })
+  await p.reload()
+  await p.click('button[data-page=Models]')
+  await p.locator('.library-card').getByText('Run & chat').click()
+  await p.click('#submit')
+  await p.waitForSelector('#hostName:text("Fixture")')
+  assert.equal(loaded.adapter,'trained')
+  assert.deepEqual(loaded.pins,[node.pin])
   console.log('Mobile Models page, draft persistence, cancellation, card and cache deletion passed')
  }finally{await browser.close()}
 }

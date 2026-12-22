@@ -32,7 +32,38 @@ def worker():
     opt = None
     for line in sys.stdin:
         msg = json.loads(line)
-        if msg['op'] == 'init':
+        if msg['op'] == 'host':
+            raw = bytearray(base64.b64decode(msg['checkpoint']))
+            scratch = msg['format'] == 'gguf'
+            if scratch:
+                from scratch import load_export, CONTEXT
+                model = load_export(raw)
+            else:
+                model = LanguageModel()
+                model.load_state_dict(torch.load(io.BytesIO(raw), map_location='cpu', weights_only=True))
+            model.to(device).eval()
+            result = {'device': device}
+        elif msg['op'] == 'prompt':
+            data = '\n'.join(m['content'] for m in msg['messages']).encode()
+            result = {'ids': list(data[-(CONTEXT if scratch else 48):])}
+        elif msg['op'] == 'infer':
+            history = ([] if msg['reset'] else history) + msg['ids']
+            history = history[-(CONTEXT if scratch else 48):]
+            with torch.inference_mode():
+                x = torch.tensor([history], device=device)
+                if scratch:
+                    from scratch import token_ids
+                    logits = model(token_ids(x))[0, -1]
+                    scores = logits[3:259].clone()
+                    scores[32] = logits[259]
+                else:
+                    scores = model(x)[0, -1]
+                temp = msg['temperature']
+                token = torch.multinomial((scores / temp).softmax(0), 1) if temp else scores.argmax()
+                result = {'token': token.item()}
+        elif msg['op'] == 'detokenize':
+            result = {'text': bytes(msg['ids']).decode(errors='replace'), 'done': False}
+        elif msg['op'] == 'init':
             scratch = msg.get('scratch') == 'q4'
             if scratch:
                 from scratch import ScratchModel, token_ids, gguf

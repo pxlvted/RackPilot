@@ -39,7 +39,7 @@ module.exports=function elastic(run,nodes,selected,connect,probe,execute,limit=I
    try{
     const status=await probe(n,{op:'status'})
     if(status.resumable)resumable.add(n);else resumable.delete(n)
-    if(!status.elastic||status.job?.running)return null
+    if((run.trained&&!status.scratchChat)||!status.elastic||status.job?.running)return null
     return n
    }catch{return null}
   }))
@@ -75,6 +75,7 @@ module.exports=function elastic(run,nodes,selected,connect,probe,execute,limit=I
     if(initial){
      const reports=await Promise.all(selected.map(n=>probe(n,{op:'status'}).catch(()=>null)))
      reports.forEach((r,i)=>{if(r?.resumable)resumable.add(selected[i])})
+     if(run.trained&&reports.some(r=>r&&!r.scratchChat))throw Error('Update the selected worker to run scratch models.')
      if(reports.some(r=>r&&!r.elastic))throw Error('Update join-cluster.js on each selected computer to enable recovery.')
      if(reports.some(r=>r?.job?.running))throw Error('A selected computer is busy')
      active=selected.filter((_,i)=>reports[i])

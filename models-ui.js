@@ -48,6 +48,26 @@ async function renderModelInventory(nodes,force=false){
   const {cards,store}=await api('cards:list')
   if(version!==inventoryVersion)return
   const server=nodes.find(n=>n.pin===store.pin)
+  async function runTrained(c){
+   if((await api('chat:state')).active)throw Error('Unload the current model in Chat first.')
+   if(demo||page!=='Models')return
+   const output=c.retry?{id:c.run}:c.output
+   const workers=real.filter(n=>state(n)==='Idle'&&n.chatPipeline&&(!output.format||n.scratchChat))
+   if(!workers.length)throw Error(output.format?'Choose an idle worker with the latest Rackpilot update.':'No idle chat workers available.')
+   modal('Run '+c.name,(output.format?'<p>Choose one worker for byte-level text completion. CPU is used when CUDA is unavailable.</p>':'<p>Choose workers to load the trained adapter and its pinned base.</p>')+
+    workers.map(n=>'<label class="model-cpu"><input name="runWorker" type="'+(output.format?'radio':'checkbox')+'" value="'+esc(n.pin)+'" '+(workers.length===1?'checked':'')+'>'+esc(n.name)+' '+esc(memoryLabel(n))+'</label>').join('')+
+    (output.format?'':'<label class="model-cpu"><input type="checkbox" id="runCpu">Allow CPU fallback</label>'),'Run & chat',async()=>{
+     if(demo||page!=='Models')return
+     const pins=[...$('body').querySelectorAll('[name=runWorker]:checked')].map(el=>el.value)
+     if(!pins.length)throw Error('Select a worker.')
+     const allowCPU=!!output.format||$('runCpu').checked
+     selected.clear()
+     pins.forEach(pin=>selected.add(pin))
+     dialog.close()
+     chatTab.click()
+     await chatAction('load',{pins,adapter:output.id,allowCPU})
+    })
+  }
   function edit(c={}){
    modal(c.name?'Edit model':'New model','<label>Model name<input id="cardName" required maxlength="80"></label><label>Description.md<textarea id="brief" maxlength="32000" placeholder="# Purpose&#10;&#10;Describe the intended users, behavior, tone and examples."></textarea></label><p>Shared with everyone who can browse models.</p>','Save card',async()=>{
     await api('cards:save',{id:c.id,repo:c.repo,name:$('cardName').value,description:$('brief').value})
@@ -75,7 +95,7 @@ async function renderModelInventory(nodes,force=false){
    function showMode(){
     $('cardMode').textContent=c.repo||$('cardBase').value.trim()
      ?server?'Fine-tune with LoRA and export F16, Q4_K_M and Q8_0 GGUF files on '+server.name+'.':'Select model storage in Models to fine-tune a base model.'
-     :'Train a small Transformer from scratch and export a 4-bit GGUF (Q4_0). Use it in llama.cpp. Rackpilot Chat cannot load GGUF files.'
+     :'Train a small Transformer from scratch and export a 4-bit GGUF (Q4_0). Run it in Chat on one updated worker or use llama.cpp.'
    }
    if(!c.repo)$('cardBase').oninput=showMode
    showMode()
@@ -148,6 +168,7 @@ async function renderModelInventory(nodes,force=false){
     detail.textContent=warning
     card.append(detail)
    }
+   if(can('host')&&(c.retry||c.output&&!c.active))actions.append(button('Run & chat',()=>runTrained(c),true))
    if(c.status)actions.append(button('View logs',()=>showTrainingLog(c,true)))
    if(c.preparing&&can('train')&&can('manage'))actions.append(button('Stop preparation',async()=>{
     await api('cards:stop',{id:c.id})

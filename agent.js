@@ -2,7 +2,7 @@ const {Server,utils}=require('ssh2'),{save,read,keys,hash}=require('./common'),o
 const host=keys('host'),port=Number(process.env.AGENT_PORT||7822),win=process.platform==='win32'
 let owner=read('owner'),code=crypto.randomBytes(16).toString('base64url'),expiry=Date.now()+900000
 if(process.argv.includes('--reset')){save('owner',null);owner=null}
-let attached,job=null,log='',metrics={resumable:true,modelRelay:true,workerVersion:require('./worker-version.json'),elastic:true,chatPipeline:true,hfPipeline:true,sharedTraining:true,name:os.hostname(),platform:os.type(),cores:os.cpus().length,total:os.totalmem()}
+let attached,job=null,log='',metrics={resumable:true,modelRelay:true,workerVersion:require('./worker-version.json'),elastic:true,scratchChat:true,chatPipeline:true,hfPipeline:true,sharedTraining:true,name:os.hostname(),platform:os.type(),cores:os.cpus().length,total:os.totalmem()}
 const bandwidth=require('./bandwidth'),link=bandwidth.monitor()
 const rateFile=require('path').join(require('./common').home,'transfer-rate')
 let savedRate
