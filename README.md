@@ -87,6 +87,14 @@ Exit demo to see real nodes. Select Run job and choose a preset. PyTorch GPU che
 
 The Terminal tab opens a single interactive host SSH session. The worker may be offline if the SSH service is reachable. NVIDIA telemetry needs nvidia-smi. Cards show the first GPU and details list all detected GPUs. CPU-only nodes can still run jobs. Run job remains independent. Use Train together for the shared model below.
 
+### Automatic transfer limits
+
+Open a worker's **Network** tab to see recent receive and send traffic, SSH handshake time and the bulk transfer limit. Rackpilot samples the busiest non-loopback interfaces roughly every five seconds. These readings include other applications and LAN traffic. They measure current use, not maximum internet capacity. No external speed-test server is contacted.
+
+The limit starts at 512 KiB/s. It rises gradually under sustained load when SSH responds promptly and drops when handshakes slow down or feedback goes missing during heavy traffic. The range is 64 KiB/s to 32 MiB/s. The controller refreshes status during managed jobs even when the browser is closed. Small control messages bypass the bulk queue.
+
+The limit applies separately to managed Hugging Face downloads in each Python process and to outgoing bulk SSH traffic per peer, including model copies, checkpoint transfers and binary updates. Concurrent transfers can add up. Custom commands, installer downloads and unrelated applications use their own network settings. Update the worker and restart the controller to enable all limits.
+
 ### When the worker connection drops
 
 Run job commands and Models downloads keep running under the worker service while the dashboard is unreachable. Downloads still need access to their source. Leave the worker service running. The dashboard automatically refreshes status and the latest log output when the link returns. Delayed indicates a previous report. After two minutes without a report, Workloads retains the last job name and marks the worker offline.

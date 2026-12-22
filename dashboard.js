@@ -18,7 +18,7 @@ const watching=new WeakMap()
 function watch(n){
  clearTimeout(watching.get(n))
  watching.set(n,setTimeout(()=>{
-  if(nodes.includes(n))run(n,{op:'status'}).catch(()=>{})
+  if(nodes.includes(n))run(n,{op:'status'}).catch(()=>watch(n))
  },15000).unref())
 }
 async function run(n,a){
@@ -36,6 +36,7 @@ async function run(n,a){
   if(a.op==='status'){
    bandwidth.setRate(n,result.bandwidth?.limit)
    if(result.job?.running||result.transferring)watch(n)
+   else clearTimeout(watching.get(n))
   }
   resolve(result)
  }catch{reject(Error('Invalid reply'))}})
@@ -194,8 +195,9 @@ server.on('error',e=>{if(e.code==='EADDRINUSE')process.exit(98);throw e})
 wss.on('error',e=>{if(e.code==='EADDRINUSE')process.exit(98);throw e})
 server.listen(port,'127.0.0.1',()=>{
  require('./pool').init(nodes,connect,run)
- training=require('./training')(nodes,connect,run)
- chat=require('./chat')(nodes,connect,run)
+ const jobConnect=async n=>{const c=await connect(n);watch(n);return c}
+ training=require('./training')(nodes,jobConnect,run)
+ chat=require('./chat')(nodes,jobConnect,run)
  console.log(origin)
  if(process.env.RACK_NETWORK==='1'||(port===3080&&!process.env.RACK_HOME&&process.env.RACK_NETWORK!=='0')){
   try{require('./dashboard-network').start(port)}catch(e){console.error('Dashboard HTTP unavailable',e.code||'network configuration error')}

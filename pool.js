@@ -50,7 +50,7 @@ async function transfer(target,mode,obj={},body){
    if(err){channel?.close();reject(err)}else resolve(b)
   }
   const closed=()=>finish(Error('Storage connection closed'))
-  const timer=setTimeout(()=>finish(Error('Storage transfer timed out')),60000+Math.ceil((size||0)/32))
+  const timer=setTimeout(()=>finish(Error('Storage transfer timed out')),120000)
   c.once('close',closed)
   c.exec(JSON.stringify({op:'vault',mode,target,id,name,size,hash:digest}),(e,s)=>{
    if(e)return finish(e)
@@ -59,6 +59,7 @@ async function transfer(target,mode,obj={},body){
    const chunks=[]
    let length=0
    s.on('error',finish).once('close',closed).on('data',b=>{
+    if(!done)timer.refresh()
     length+=b.length
     if(length>(mode==='get'?size:0)+8192)return finish(Error('Invalid storage response'))
     chunks.push(b)
@@ -73,7 +74,7 @@ async function transfer(target,mode,obj={},body){
      finish(null,data)
     }catch(e){finish(e)}
    })
-   if(body)require('./bandwidth').write(s,body,n,()=>!done).catch(finish)
+   if(body)require('./bandwidth').write(s,body,n,()=>{if(done)return false;timer.refresh();return true}).catch(finish)
   })
  })
 }

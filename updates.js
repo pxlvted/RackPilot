@@ -8,7 +8,7 @@ function release(){
  return {version:JSON.parse(read('worker-version.json')),data,header:{op:'update',size:data.length,
   offset:helper.length,digest:sha(data),sha:sha(bundle)}}
 }
-function request(c,msg,data){
+function request(c,msg,data,node){
  return new Promise((resolve,reject)=>{
   let result=''
   const finish=(err,value)=>{
@@ -25,7 +25,7 @@ function request(c,msg,data){
     catch{finish(Error('Invalid update reply'))}
    }
    s.on('error',finish).on('data',b=>{result+=b;if(data&&result.includes('\n'))parse()}).on('end',parse)
-   if(data)s.write(data)
+   if(data)require('./bandwidth').write(s,data,node).catch(finish)
   })
  })
 }
@@ -75,7 +75,7 @@ module.exports=function updates(nodes,run,connect,inTerminal){
   const c=await connect(n)
   try{
    if(!allowed())return set('Busy')
-   if(info.workerVersion)await request(c,r.header,r.data)
+   if(info.workerVersion)await request(c,r.header,r.data,n)
    else await legacy(c,r,item,/windows/i.test(info.platform),allowed)
   }finally{c.end()}
   return verify(n,item,r.version)
