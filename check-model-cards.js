@@ -50,7 +50,30 @@ async function check(){
   await p.click('button[data-page=Models]')
   await p.getByText('Edit .md',{exact:true}).click()
   assert.equal(await p.inputValue('#brief'),'# Example <img>')
-  console.log('Models-only page and draft persistence passed')
+  await p.keyboard.press('Escape')
+  const remove=p.getByText('Delete card',{exact:true})
+  p.once('dialog',d=>d.dismiss())
+  await remove.click()
+  p.once('dialog',d=>d.accept())
+  await remove.click()
+  await p.waitForSelector('.library-card',{state:'detached'})
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(home,'model-cards.json'))),[])
+  let cached=true
+  const model={repo:'test/base',key:'fixture',bytes:100,revisions:[],reason:'Incomplete'}
+  await p.route('**/api',route=>{
+   const a=route.request().postDataJSON()
+   if(a.op==='models:list')return route.fulfill({json:{rows:cached?[model]:[]}})
+   if(a.op!=='models:delete')return route.fallback()
+   assert.deepEqual(a,{op:'models:delete',pin:node.pin,repo:model.repo,key:model.key})
+   cached=false
+   return route.fulfill({json:{deleted:true}})
+  })
+  await p.click('[aria-label="Refresh library"]')
+  p.once('dialog',d=>d.accept())
+  await p.getByText('Delete cache',{exact:true}).click()
+  await p.waitForSelector('.library-card',{state:'detached'})
+  assert(!cached)
+  console.log('Mobile Models page, draft persistence, cancellation, card and cache deletion passed')
  }finally{await browser.close()}
 }
 proc.stdout.once('data',()=>check().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>proc.kill()))

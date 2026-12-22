@@ -1,3 +1,9 @@
+async function deleteCachedModel(node,m){
+ if(demo||!can('manage')||!confirm('Delete all cached revisions of '+m.repo+' from '+node.name+'? This affects everyone using this cache. Saved cards and training outputs will remain.'))return false
+ const result=await api('models:delete',{pin:node.pin,repo:m.repo,key:m.key})
+ if(!result.deleted)throw Error('Update the worker and retry.')
+ return true
+}
 let inventoryVersion=0,inventoryExpiry=0
 async function renderModelInventory(nodes,force=false){
  let panel=$('modelInventory')
@@ -99,13 +105,14 @@ async function renderModelInventory(nodes,force=false){
   reload.setAttribute('aria-label',reload.title)
   reload.innerHTML=icon('refresh-cw')
   header.append(reload)
-  let rows=[],active=cards.some(c=>c.active)
+  let rows=[],downloading=false,active=cards.some(c=>c.active)
   if(server){
    summary.textContent='Cache unavailable'
    try{
     const data=await api('models:list',{pin:store.pin})
     if(!Array.isArray(data.rows))throw Error('Update the storage worker.')
     rows=data.rows
+    downloading=!!data.task?.active
     summary.textContent=rows.length+' cached '+(rows.length===1?'repository':'repositories')+' · '+(rows.reduce((sum,r)=>sum+r.bytes,0)/1024**3).toFixed(2)+' GiB'
     if(data.task&&!data.task.active&&data.task.status!=='Downloaded')notice.textContent=data.task.repo+' ? '+data.task.status
     if(data.task?.active){active=true;notice.textContent=data.task.repo+' · '+data.task.status}
@@ -160,6 +167,28 @@ async function renderModelInventory(nodes,force=false){
     if(c.output.format==='gguf')links.innerHTML='<a download href="/'+esc(c.output.id)+'-Q4_0.gguf">4-bit Q4_0.gguf</a>'
     else links.innerHTML=c.output.format==='pt'?'<a download href="/'+esc(c.output.id)+'.pt">model.pt</a>':['Q4_K_M','F16','Q8_0'].map(v=>'<a download href="/'+esc(c.output.id)+'-'+v+'.gguf">'+v+'.gguf</a>').join('')
     card.append(links)
+   }
+   if(can('manage')&&!c.active){
+    if(c.cached){
+     const remove=button('Delete cache',async()=>{
+      remove.disabled=true
+      try{if(await deleteCachedModel(server,c.cached))await refresh()}
+      finally{remove.disabled=false}
+     })
+     remove.disabled=downloading
+     remove.className='model-delete'
+     actions.append(remove)
+    }
+    if(c.id){
+     const remove=button('Delete card',async()=>{
+      if(!confirm('Delete the card for '+c.name+' and its description for everyone? Any export links on this card will be lost. Cached models and training files will remain.'))return
+      const result=await api('cards:delete',{id:c.id})
+      if(!result.deleted)throw Error('Card deletion failed. Restart the dashboard and retry.')
+      await refresh()
+     })
+     remove.className='model-delete'
+     actions.append(remove)
+    }
    }
    card.append(actions);grid.append(card)
   }
@@ -292,10 +321,7 @@ function renderModels(root,node){
     })
     run.className='primary';run.disabled=busy||!rev
     const remove=action('Delete',async()=>{
-     if(!confirm('Delete all cached revisions of '+m.repo+' ('+size(m.bytes)+') from '+node.name+'? Other servers and training outputs are unaffected.'))return
-     const result=await api('models:delete',{pin,repo:m.repo,key:m.key})
-     if(!result.deleted)throw Error('Update the worker and retry.')
-     await load()
+     if(await deleteCachedModel(node,m))await load()
     })
     remove.disabled=busy;remove.className='model-delete'
     if(can('host'))row.append(run)

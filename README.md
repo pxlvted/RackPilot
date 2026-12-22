@@ -247,6 +247,8 @@ Update the worker program separately. Install a trusted llama.cpp checkout on th
 
 ## Server model library
 
+In **Models**, users with model management permission can choose **Delete cache** to remove all cached revisions from the displayed storage server. **Delete card** removes the shared description and export links while keeping cached files and training outputs. Download any exports you need before deleting a card. If a model has both a card and cached files, confirm each action separately to remove both from the library.
+
 Use **Update all workers** to install the model library on existing workers. Open the box icon on a server card or choose **… → Models**. The list covers Hugging Face repositories in that worker's current Model weights cache. Each size counts regular files in the repository directory including shared blobs once, skipping symlinks. Incomplete downloads and older revisions can take up space. The totals exclude training outputs, chat, temporary files, unrelated directories and external model managers.
 
 Search the Hub or enter an owner/model ID. **Download** fetches a pinned revision on the configured model storage server or the selected worker when sharing is off. The downloading server needs Hub access, enough free space and its own credentials for gated models. Progress shows completed files and bytes. Close and reopen the panel to check progress. Only one job can run per worker.

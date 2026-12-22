@@ -58,6 +58,12 @@ module.exports=function modelCards(nodes,connect,api){
   const c=cards.find(x=>x.id===a.id)
   if(a.id&&!c)throw Error('Unknown card')
   if(c?.active||preparing&&c===preparing)throw Error('Model is busy')
+  if(a.op==='cards:delete'){
+   if(!c)throw Error('Unknown card')
+   save(file,cards.filter(card=>card!==c))
+   cards.splice(cards.indexOf(c),1)
+   return {deleted:true}
+  }
   if(a.op==='cards:save'){
    const {name,description,repo=''}=a
    if(typeof name!=='string'||!name.trim()||name.length>80||typeof description!=='string'||description.length>32000)throw Error('Check name and Markdown length')
@@ -76,6 +82,7 @@ module.exports=function modelCards(nodes,connect,api){
   const store=repo&&library.server(nodes)
   if(repo&&(!store||store.pin!==a.pin))throw Error('Check model storage and reopen training.')
   if((await api({op:'progress'})).active||busy||c.active)throw Error('Training already active')
+  if(!cards.includes(c))throw Error('Card was deleted')
   busy=true
   preparing=c
   try{

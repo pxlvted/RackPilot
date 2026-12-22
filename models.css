@@ -8,7 +8,7 @@
 .model-row,.model-header{padding:15px 0;border-top:1px solid var(--line)}
 .model-row small,.model-task div{display:block;color:var(--muted);margin-top:5px;font-size:12px}
 .model-row select{width:auto;max-width:100%;margin:0}
-.model-row .model-delete,.model-error{color:#ffad9e}
+.model-row .model-delete,.library-actions .model-delete,.model-error{color:#ffad9e}
 .model-task{color:var(--green)}
 .model-task progress{width:100%;accent-color:var(--green)}
 .model-cpu input{display:inline;width:auto;margin-right:5px;accent-color:var(--green)}

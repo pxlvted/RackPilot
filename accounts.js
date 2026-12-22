@@ -102,7 +102,7 @@ function dispatch(req,res,a,api){
   if(op==='accounts:create'||op==='accounts:edit')return profile(edit(a))
  }
  if(op==='nodes:rename'&&can(s,'nodes'))return api(a)
- if(op==='cards:list'&&can(s,'models')||op==='cards:save'&&can(s,'manage')||
+ if(op==='cards:list'&&can(s,'models')||['cards:save','cards:delete'].includes(op)&&can(s,'manage')||
     ['cards:train','cards:retry'].includes(op)&&can(s,'manage')&&can(s,'train'))return api(a,s.user)
  if(a.useSaved&&!can(s,'hostssh'))throw Error('Permission denied')
  if(['list','inventory'].includes(op)||Object.keys(groups).some(k=>can(s,k)&&groups[k].slice(1).includes(op)))return api(a)
