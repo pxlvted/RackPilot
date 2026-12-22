@@ -309,7 +309,7 @@ function addNode(){
 }
 function sshSetup(){
  const root=$('body')
- root.innerHTML='<p>Ubuntu, Debian, Mint or Alpine. Setup downloads several GB and enables a boot service. Use root, sudo with the same password, or passwordless doas. Management uses your SSH port. Setup adds a restricted key to this login for the local worker only. Keep public key login enabled.</p>'+
+ root.innerHTML='<p>Ubuntu, Debian, Mint or Alpine. Workers run natively at boot. Alpine needs separately installed Python AI packages. Other distributions download several GB. Use root, sudo with the same password, or passwordless doas. Management uses your SSH port. Setup adds a restricted key to this login for the local worker only. Keep public key login enabled.</p>'+
  '<label>Server name (optional)<input id="sshName" maxlength="64" autocomplete="off" placeholder="Use hostname"></label>'+
  '<label>IP address (IPv4 or IPv6)<input id="sshHost" required placeholder="192.168.1.42"></label>'+
  '<label>SSH port<input id="sshPort" required type="number" min="1" max="65535" value="22"></label>'+

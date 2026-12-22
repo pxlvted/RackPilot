@@ -25,14 +25,22 @@ STUB
 chmod +x /tmp/check-bin/systemctl
 if [ "$1" != full ]; then
  touch /tmp/mock
+ if [ "$1" = alpine ]; then
+  mkdir -p /run/openrc /etc/init.d
+  for tool in supervise-daemon npm; do
+   printf '#!/bin/sh\nexit 0\n' >"/tmp/check-bin/$tool"
+   chmod +x "/tmp/check-bin/$tool"
+  done
+  test ! -e /usr/bin/node
+  ln -s /tmp/check-bin/npm /usr/bin/node
+ fi
  for tool in apk rc-update rc-service apt-get docker; do
   cat >"/tmp/check-bin/$tool" <<'STUB'
 #!/bin/sh
 echo "$0 $*" >>/tmp/steps
 case "$*" in
- "container inspect"*) exit 1 ;;
- "build "*) cat >/dev/null ;;
- "run -d "*) echo '"alpine fixture ready"' > /home/rackpilot/.rackpilot/agent-status ;;
+ "container ls "*) exit 0 ;;
+ "rackpilot-worker start") echo '"alpine fixture ready"' > /home/rackpilot/.rackpilot/agent-status ;;
 esac
 STUB
   chmod +x "/tmp/check-bin/$tool"
@@ -49,8 +57,10 @@ if [ "$1" = full ]; then
  echo 'Pairing key generated on loopback.'
 elif [ "$1" = alpine ]; then
  test -s /home/rackpilot/.rackpilot/agent.js
- grep -q 'rc-update add docker default' /tmp/steps
- grep -q -- '--restart unless-stopped' /tmp/steps
+ grep -q 'rc-update add rackpilot-worker default' /tmp/steps
+ grep -Fxq 'command_user="rackpilot"' /etc/init.d/rackpilot-worker
+ grep -Fxq 'supervisor=supervise-daemon' /etc/init.d/rackpilot-worker
+ ! grep -Eq 'docker (run|build)' /tmp/steps
  grep -q 'alpine fixture ready' /tmp/result
 else
  grep -q 'native fixture ready' /tmp/result

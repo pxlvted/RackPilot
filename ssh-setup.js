@@ -22,7 +22,7 @@ function login({host,port,username,password,expected}){
 const command='if [ "$(id -u)" = 0 ]; then echo RACK_READY; exec sh -s; elif command -v sudo >/dev/null; then exec sudo -k -S -p RACK_SUDO sh -c "echo RACK_READY; exec sh -s"; else exec doas -n sh -c "echo RACK_READY; exec sh -s"; fi'
 const preflight=String.raw`set -eu
 export DEBIAN_FRONTEND=noninteractive
-if [ -e /etc/systemd/system/rackpilot-worker.service ] || [ -e /home/rackpilot/.rackpilot/owner ] || (command -v docker >/dev/null && docker container inspect rackpilot-worker >/dev/null 2>&1); then
+if [ -e /etc/init.d/rackpilot-worker ] || [ -e /etc/systemd/system/rackpilot-worker.service ] || [ -e /home/rackpilot/.rackpilot/owner ] || (command -v docker >/dev/null && docker container inspect rackpilot-worker >/dev/null 2>&1); then
  echo RACK_EXISTS
  exit 42
 fi
@@ -32,6 +32,8 @@ export DEBIAN_FRONTEND=noninteractive
 unit=/etc/systemd/system/rackpilot-worker.service
 if [ -f "$unit" ]; then
  account=$(sed -n 's/^User=//p' "$unit")
+elif [ -f /etc/init.d/rackpilot-worker ]; then
+ account=$(sed -n 's/^command_user="\(.*\)"$/\1/p' /etc/init.d/rackpilot-worker)
 elif command -v docker >/dev/null && docker container inspect rackpilot-worker >/dev/null 2>&1; then
  uid=$(docker inspect -f '{{index .Config.Labels "org.rackpilot.worker"}}' rackpilot-worker)
  case "$uid" in ''|*[!0-9]*) exit 43;; esac

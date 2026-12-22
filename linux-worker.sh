@@ -20,9 +20,9 @@ admin(){
 }
 echo "Preparing Rackpilot for $PRETTY_NAME ($target)"
 if [ "$mode" = alpine ]; then
- admin apk add --no-cache docker ca-certificates
- admin rc-update add docker default
- admin rc-service docker status >/dev/null 2>&1 || admin rc-service docker start
+ [ -d /run/openrc ] && command -v supervise-daemon >/dev/null || { echo 'Boot with OpenRC to install the native worker.' >&2; exit 1; }
+ admin apk add --no-cache 'nodejs>=24' npm python3 ca-certificates
+ /usr/bin/node -e 'if(Number(process.versions.node.split(".")[0])<24)process.exit(1)'
 else
  [ -d /run/systemd/system ] || { echo 'Boot with systemd to install the native worker.' >&2; exit 1; }
  admin apt-get update
@@ -44,7 +44,6 @@ fi
 case "$user" in ''|*[!a-zA-Z0-9_.-]*) echo 'Unsupported account name'; exit 1;; esac
 case "$home" in ''|/|*[!a-zA-Z0-9_./-]*) echo 'Use a local home directory without spaces'; exit 1;; esac
 uid=$(id -u "$user")
-gid=$(id -g "$user")
 [ "$uid" != 0 ] || exit 1
 root="$home/.rackpilot"
 asworker(){
@@ -58,11 +57,34 @@ if [ "$mode" = systemd ]; then
  fi
  if systemctl is-active --quiet rackpilot-worker.service; then admin systemctl stop rackpilot-worker.service; fi
 else
- if admin docker container inspect rackpilot-worker >/dev/null 2>&1; then
-  [ "$(admin docker inspect -f '{{index .Config.Labels "org.rackpilot.worker"}}' rackpilot-worker)" = "$uid" ] || { echo 'Container name already in use'; exit 1; }
-  admin docker stop rackpilot-worker
-  admin docker rm rackpilot-worker
+ service=/etc/init.d/rackpilot-worker
+ if [ -e "$service" ]; then
+  grep -Fxq "command_user=\"$user\"" "$service" && grep -Fxq "directory=\"$root\"" "$service" || { echo 'OpenRC service name already in use'; exit 1; }
  fi
+ legacy=
+ if command -v docker >/dev/null; then
+  containers=$(admin docker container ls -a --format '{{.Names}}') || { echo 'Cannot check for an existing Docker worker.' >&2; exit 1; }
+  if printf '%s\n' "$containers" | grep -Fxq rackpilot-worker; then
+   [ "$(admin docker inspect -f '{{index .Config.Labels "org.rackpilot.worker"}}' rackpilot-worker)" = "$uid" ] &&
+   [ "$(admin docker inspect -f '{{range .Mounts}}{{if eq .Destination "/worker"}}{{.Source}}{{end}}{{end}}' rackpilot-worker)" = "$root" ] || { echo 'Container name or profile mismatch'; exit 1; }
+   legacy=yes
+  fi
+ fi
+ if [ -n "$legacy" ]; then
+  asworker sh -s <<'CHECK_AI'
+set -eu
+cd "$HOME/.rackpilot"
+python=/usr/bin/python3
+if [ -e native-ai/bin/python ]; then python=./native-ai/bin/python; fi
+"$python" -c 'import torch,numpy,accelerate,sentencepiece,safetensors; from transformers import AutoTokenizer,LlamaForCausalLM' || {
+ echo 'Prepare native Alpine AI dependencies in ~/.rackpilot/native-ai before migrating. Existing container unchanged.' >&2
+ exit 1
+}
+CHECK_AI
+  admin docker update --restart=no rackpilot-worker
+  admin docker stop rackpilot-worker
+ fi
+ if [ -e "$service" ] && admin rc-service rackpilot-worker status >/dev/null 2>&1; then admin rc-service rackpilot-worker stop; fi
 fi
 asworker sh -s <<'WORKER_FILES'
 set -eu
@@ -109,25 +131,42 @@ UNIT
  admin systemctl daemon-reload
  admin systemctl enable --now rackpilot-worker.service
 else
- # PyTorch Linux wheels need glibc. Keep the worker and its shell in Debian.
- admin docker build -t rackpilot-worker:local - <<'DOCKER'
-FROM node:24-bookworm-slim
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tar gzip libgomp1 && rm -rf /var/lib/apt/lists/*
-DOCKER
- set -- --user "$uid:$gid" --cap-drop ALL --security-opt no-new-privileges --env HOME=/worker --mount "type=bind,src=$root,dst=/worker" --workdir /worker
- for volume in /mnt/* /media/*; do
-  [ -d "$volume/rackpilot" ] && [ ! -L "$volume" ] && [ ! -L "$volume/rackpilot" ] || continue
-  case "$volume" in *[!a-zA-Z0-9_./-]*) continue;; esac
-  grep -Fq " $volume " /proc/self/mountinfo || continue
-  set -- "$@" --mount "type=bind,src=$volume/rackpilot,dst=$volume"
- done
- if admin docker info --format '{{json .Runtimes}}' | grep -q '"nvidia"'; then set -- "$@" --gpus all; fi
- admin docker run --rm "$@" rackpilot-worker:local sh -ec 'npm ci --omit=dev --omit=optional --ignore-scripts --no-audit --no-fund && node setup-ai.cjs'
- admin docker run -d "$@" --network host --hostname "$(hostname)" --label "org.rackpilot.worker=$uid" --name rackpilot-worker --restart unless-stopped rackpilot-worker:local node start-agent.cjs
+ asworker sh -s <<'ALPINE'
+set -eu
+umask 077
+cd "$HOME/.rackpilot"
+npm ci --omit=dev --omit=optional --ignore-scripts --no-audit --no-fund
+/usr/bin/node setup-ai.cjs --alpine
+ALPINE
+ admin tee "$service" >/dev/null <<OPENRC
+#!/sbin/openrc-run
+description="Rackpilot AI worker"
+supervisor=supervise-daemon
+command=/usr/bin/node
+command_user="$user"
+directory="$root"
+command_args="$root/start-agent.cjs"
+export HOME="$home"
+export HF_HOME="$root/.cache/huggingface"
+respawn_delay=10
+respawn_max=0
+umask 077
+depend() {
+ need localmount
+ use net
+}
+OPENRC
+ admin chmod 755 "$service"
+ admin rc-update add rackpilot-worker default
+ admin rc-service rackpilot-worker start
 fi
 i=0
 while [ "$i" -lt 60 ]; do
  if [ -s "$root/agent-status" ]; then
+  if [ "$mode" = alpine ] && [ -n "$legacy" ]; then
+   admin docker rename rackpilot-worker "rackpilot-retired-$(date +%s)"
+   echo 'Previous container stopped. Review storage drive selections before starting jobs.'
+  fi
   echo "Rackpilot worker started. Startup enabled. Worker data: $root"
   sed 's/^"//;s/"$//;s/\\n/\
 /g' "$root/agent-status"

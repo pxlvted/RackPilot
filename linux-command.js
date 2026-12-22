@@ -33,11 +33,11 @@ function source(publicKey,reinstall=!!publicKey){
  if(publicKey){
   if(!/^ssh-ed25519 [A-Za-z0-9+/=]+$/.test(publicKey))throw Error('Invalid controller key')
   files['setup-ai.cjs']=files['setup-ai.cjs'].replace("process.env.RACK_SERVICE='1'","process.env.BIND='127.0.0.1'\nprocess.env.RACK_SERVICE='1'")
-  files['setup-ai.cjs']=files['setup-ai.cjs'].replace(" console.log('AI environment verified.')",line=>line+'\n ;('+assignController.toString()+')('+JSON.stringify(publicKey)+')')
+  files['setup-ai.cjs']=files['setup-ai.cjs'].replace(" // CONTROLLER_LINK",line=>line+'\n ;('+assignController.toString()+')('+JSON.stringify(publicKey)+')')
  }
  const body=Object.entries(files).map(([name,data])=>"cat > "+name+" <<'RACK_FILE'\n"+data+"\nRACK_FILE").join('\n')
  let script=read('linux-worker.sh')
- if(publicKey)script=script.replace('admin apk add --no-cache docker','admin apk add --no-cache netcat-openbsd docker').replace('admin apt-get install -y','admin apt-get install -y netcat-openbsd')
+ if(publicKey)script=script.replace('admin apk add --no-cache','admin apk add --no-cache netcat-openbsd').replace('admin apt-get install -y','admin apt-get install -y netcat-openbsd')
  return script.replace(' user=rackpilot',reinstall?' user=$RACK_REINSTALL_USER':' user=rackpilot').replace('__WORKER_FILES__',()=>body)
 }
 function command(publicKey,reinstall){

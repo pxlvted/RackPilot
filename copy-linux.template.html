@@ -14,7 +14,7 @@ summary{cursor:pointer;color:#b3f674}
 <button id="copy">Copy install command</button>
 <p id="note" role="status">Paste the entire block once in a terminal with sudo, doas or root access. Press Enter.</p>
 <details id="manual"><summary>View command</summary><textarea id="command" readonly spellcheck="false">__COMMAND__</textarea></details>
-<p>Setup downloads public dependencies and enables startup. It uses systemd or, on Alpine, Docker with OpenRC. No dashboard connection is needed for installation.</p>
+<p>Setup downloads public dependencies and enables startup. It uses systemd or, on Alpine, native OpenRC with host-provided Python AI packages. No dashboard connection is needed for installation.</p>
 <p>To manage the computer afterward, paste its key into Add node within 15 minutes. Allow your controller to reach the worker on TCP 7822 over a trusted network.</p></main>
 <script>
 const box=document.getElementById('command')

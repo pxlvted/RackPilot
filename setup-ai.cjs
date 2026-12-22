@@ -11,7 +11,7 @@ const files={
 function run(exe,...args){
  execFileSync(exe,args,{stdio:'inherit',cwd:root,windowsHide:true})
 }
-async function main(){
+async function installAI(){
  const [target,digest]=files[process.platform+'-'+process.arch]
  const archive='uv-'+target+(win?'.zip':'.tar.gz')
  const uv=path.join(root,win?'uv.exe':'uv')
@@ -39,18 +39,35 @@ async function main(){
  const requirements=Buffer.from('__REQ__','base64').toString().trim().split(/\r?\n/)
  run(uv,...args,...requirements)
  run(python,'-c',"import torch,numpy,accelerate,sentencepiece,safetensors; from transformers import AutoTokenizer,LlamaForCausalLM; print('PyTorch',torch.__version__,'Device:',torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU')")
+}
+async function main(){
+ const alpine=process.argv[2]==='--alpine'
+ if(!alpine)await installAI()
+ else{
+  const nativePython=path.join(root,'native-ai/bin/python')
+  const python=fs.existsSync(nativePython)?nativePython:'/usr/bin/python3'
+  try{
+   run(python,'-c','import torch,numpy,accelerate,sentencepiece,safetensors; from transformers import AutoTokenizer,LlamaForCausalLM')
+  }catch{
+   console.warn('Native Alpine AI dependencies unavailable. Training and hosting require PyTorch and requirements-hf.txt in the worker native-ai environment.')
+  }
+ }
  const agent=path.join(root,'join-cluster.cjs')
  fs.writeFileSync(agent+'.new',Buffer.from('__AGENT__','base64'),{mode:0o600})
  fs.renameSync(agent+'.new',agent)
  fs.writeFileSync(path.join(root,'start-agent.cjs'),`
 const p=require('node:path')
 process.env.RACK_HOME=__dirname
-process.env.RACK_PYTHON=p.join(__dirname,'ai',process.platform==='win32'?'Scripts/python.exe':'bin/python')
+const nativePython=p.join(__dirname,'native-ai/bin/python')
+process.env.RACK_PYTHON=${alpine}
+ ? (require('node:fs').existsSync(nativePython)?nativePython:'/usr/bin/python3')
+ : p.join(__dirname,'ai',process.platform==='win32'?'Scripts/python.exe':'bin/python')
 process.env.PATH=[__dirname,p.dirname(process.env.RACK_PYTHON),process.env.PATH].join(p.delimiter)
 process.env.RACK_SERVICE='1'
 process.chdir(__dirname)
 require('./join-cluster.cjs')
 `,{mode:0o600})
- console.log('AI environment verified.')
+ if(!alpine)console.log('AI environment verified.')
+ // CONTROLLER_LINK
 }
 main().catch(e=>{console.error(e.message,e.cause?.message||'');process.exitCode=1})
