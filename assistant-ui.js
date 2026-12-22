@@ -1,9 +1,77 @@
 ;(()=>{
  const panel=$('aiPanel'),tab=$('aiLaunch')
+ const chats=new Map(),labels={running:'Working',waiting:'Needs input',unread:'New response'}
+ let selected,config,loaded=false,loading
+ panel.innerHTML='<div class="row"><select id="aiChats" aria-label="Conversations"></select><button id="aiNew">New chat</button><button id="aiDelete">Delete</button></div><div id="aiMount"></div>'
+ const picker=$('aiChats'),mount=$('aiMount')
+ const last='rackpilot.lastChat.'+account.name
+ function refresh(){
+  for(const c of chats.values())c.option.textContent=[labels[c.state],c.title,c.error].filter(Boolean).join(' / ')
+  const state=['waiting','running','unread'].find(key=>[...chats.values()].some(c=>c.state===key))
+  tab.dataset.state=state||''
+  tab.title=labels[state]||'Assistant'
+  tab.setAttribute('aria-description',tab.title)
+ }
+ function select(c){
+  selected=c
+  mount.replaceChildren(c.panel)
+  picker.value=c.id
+  if(loaded&&!demo)localStorage.setItem(last,c.id)
+  if(c.state==='unread')c.state=''
+  c.show()
+  icons();refresh()
+ }
+ picker.onchange=()=>select(chats.get(picker.value))
+ $('aiNew').onclick=()=>select(create())
+ $('aiDelete').onclick=async()=>{
+  const c=selected
+  if(!confirm('Stop and delete this conversation? Submitted jobs may keep running.'))return
+  try{
+   await c.remove()
+   chats.delete(c.id);c.option.remove()
+   if(selected===c)select(chats.values().next().value||create())
+   refresh()
+  }catch(e){alert(e.message)}
+ }
+ function clearViews(){
+  for(const c of chats.values())c.stop()
+  chats.clear();picker.replaceChildren()
+ }
+ async function open(){
+  if(loading)return loading
+  loading=(async()=>{
+   const next=await api('assistant:settings')
+   if(config&&config.revision!==next.revision){
+    loaded=false;clearViews();select(create())
+   }
+   config=next
+   if(!loaded&&next.model&&!demo){
+    const rows=await api('assistant:threads',{revision:next.revision})
+    loaded=true
+    if(!rows.length){select(selected);return}
+    clearViews()
+    for(const row of rows)create(row)
+    select(chats.get(localStorage.getItem(last))||chats.values().next().value)
+   }else select(selected)
+  })()
+  try{await loading}catch(e){selected.error=e.message;refresh()}finally{loading=null}
+ }
+ panel.addEventListener('show',open)
+ $('toggle').addEventListener('click',()=>{
+  for(const c of chats.values())c.stop()
+  selected.show()
+ })
+ function create(saved){
+ const panel=document.createElement('div')
+ panel.className='aiConversation'
+ const $=id=>panel.querySelector('#'+id)||document.getElementById(id)
+ const id=saved?.id||Array.from(crypto.getRandomValues(new Uint8Array(18)),b=>b.toString(16).padStart(2,'0')).join('')
+ const c={id,panel,title:'New chat',option:new Option('New chat',id)}
+ chats.set(id,c);picker.append(c.option)
  panel.innerHTML=`
   <div class="row">
    <div class="row"><label><input type="checkbox" id="aiAgent" checked> Agent mode</label><label><input type="checkbox" id="aiAuto" checked> Auto-approve</label></div>
-   <div class="row"><button id="aiTools">Tools</button><button id="aiNew">New chat</button><button id="aiPrefs" aria-label="Assistant settings">${icon('settings')}</button><button id="aiStop" hidden>Stop</button></div>
+   <div class="row"><button id="aiTools">Tools</button><button id="aiPrefs" aria-label="Assistant settings">${icon('settings')}</button><button id="aiStop" hidden>Stop</button></div>
   </div>
   <div id="aiFeed" role="log"></div>
   <form id="aiForm"><textarea id="aiInput" maxlength="16000" placeholder="Ask about your cluster..." aria-label="Message assistant"></textarea>
@@ -12,14 +80,41 @@
  icons()
  const feed=$('aiFeed'),input=$('aiInput'),status=$('aiStatus')
  const licenses=new Map()
- let history=[],samples=new Map(),generation=0,pending,config,wake,remaining=[],answer,taskNumber=0
+ let history=[],samples=new Map(),generation=0,pending,wake,remaining=[],answer,taskNumber=0
  const agent=$('aiAgent'),auto=$('aiAuto')
  function indicate(state){
-  const labels={running:'Working',waiting:'Needs your input',unread:'New response'}
-  tab.dataset.state=state
-  tab.title=labels[state]||'Assistant'
-  tab.setAttribute('aria-description',tab.title)
+  c.state=state;refresh()
  }
+ let version=saved?.version||0,writing=Promise.resolve(),dirty=false,removed=false
+ function save(){
+  if(restoring||removed||!loaded||!config?.model||!history.length)return
+  c.title=feed.querySelector('.mine')?.textContent.slice(0,48)||c.title
+  refresh()
+  if(dirty)return
+  dirty=true
+  const revision=config.revision
+  writing=writing.then(async()=>{
+   dirty=false
+   if(removed||!chats.has(id)||revision!==config.revision)return
+   // Only plain transcript lines. Approval forms, passwords and SSH detail panels stay ephemeral.
+   const lines=Array.from(feed.children).filter(el=>!el.id&&!el.children.length)
+    .map(el=>({text:el.textContent,style:el.className}))
+   try{
+    const result=await api('assistant:store',{id,revision,version,lines,history:history.slice(-48),
+     agent:agent.checked,queue:remaining,running:agent.disabled})
+    version=result.version;c.error=''
+   }catch(e){c.error='Unsaved / '+e.message}
+   refresh()
+  })
+ }
+ c.remove=async()=>{
+  removed=true;interrupt()
+  await writing
+  try{if(version)await api('assistant:delete',{id,version,revision:config.revision})}
+  catch(e){removed=false;throw e}
+ }
+ c.agent=agent
+ c.stop=()=>{if(agent.disabled)$('aiStop').click()}
  const preference='rackpilot.reviewTools.'+account.name
  auto.checked=localStorage.getItem(preference)!=='manual'
  auto.onchange=()=>{
@@ -32,12 +127,13 @@
   if(agent.checked)line('Tasks run in order. Use Shift+Enter between tasks. Keep this tab open.','note')
  }
  function busy(value){
-  indicate(value?'running':panel.hidden&&agent.disabled?'unread':'')
+  indicate(value?'running':(!panel.isConnected||document.getElementById('aiPanel').hidden)&&agent.disabled?'unread':'')
   agent.disabled=value
   $('aiSend').disabled=value&&!agent.checked
   $('aiSend').textContent=value&&agent.checked?'Queue':'Send'
   $('aiStop').hidden=!value
   $('aiStep').textContent=''
+  if(!value)save()
  }
  function interrupt(){
   generation++;pending?.(false);answer?.(null);wake?.();busy(false)
@@ -58,6 +154,7 @@
  function line(text,style=''){
   const el=document.createElement('div')
   el.className=style;el.textContent=text;feed.append(el);feed.scrollTop=feed.scrollHeight
+  if(!restoring&&(history.length||style==='mine'))queueMicrotask(save)
   return el
  }
  function reset(){
@@ -69,7 +166,7 @@
   input.value='';$('aiSend').disabled=false
   status.textContent=demo?'Exit demo to use the assistant.':config?.model||'Set up your provider in settings.'
  }
- $('aiNew').onclick=reset
+
  $('aiTools').onclick=()=>{
   if(!config)return
   modal('Assistant tools','<input type="search" placeholder="Filter tools" id="aiFilter"><div id="aiGuide"></div>')
@@ -87,20 +184,12 @@
   }
   filter.oninput()
  }
- panel.addEventListener('show',async()=>{
-  if(tab.dataset.state==='unread')indicate('')
+ c.show=()=>{
   feed.scrollTop=feed.scrollHeight
   if(pending)$('aiReview')?.scrollIntoView({block:'nearest'})
-  if(agent.disabled)return
-  try{
-   const next=await api('assistant:settings')
-   const changed=config&&config.revision!==next.revision
-   config=next
-   if(changed)reset()
-   if(!agent.disabled)status.textContent=demo?'Exit demo to use the assistant.':config.model||'Set up your provider in settings.'
-  }catch(e){line(e.message)}
- })
- $('userSettings').onclick=$('aiPrefs').onclick=async()=>{
+  if(!agent.disabled)status.textContent=demo?'Exit demo to use the assistant.':config?.model||'Set up your provider in settings.'
+ }
+  $('userSettings').onclick=$('aiPrefs').onclick=async()=>{
   try{
    const c=await api('assistant:settings')
    modal('User settings',`<b>OpenAI-compatible assistant</b>
@@ -109,9 +198,9 @@
    <label>Model ID<input required id="aiModel" value="${esc(c.model)}" placeholder="Provider model ID"></label>
    <label>API key<input type="password" autocomplete="new-password" id="aiKey" placeholder="${c.hasKey?'Saved. Leave blank to keep.':'Optional for local servers'}"></label>
    <label><input id="aiClear" type="checkbox"> Remove saved key</label>
-   <p>Changing the URL clears the previous key. Saving starts a new assistant chat.</p>`,'Save settings',async()=>{
+   <p>Changing the URL clears the previous key. Chats are saved separately for each provider URL. Saving stops active assistant tasks.</p>`,'Save settings',async()=>{
     config=await api('assistant:save',{base:$('aiBase').value,model:$('aiModel').value,key:$('aiKey').value,clear:$('aiClear').checked})
-    $('aiKey').value='';reset()
+    $('aiKey').value='';loaded=false;clearViews();select(create());await open()
    })
    dialog.addEventListener('close',()=>{if($('aiKey'))$('aiKey').value=''},{once:true})
   }catch(e){alert(e.message)}
@@ -422,6 +511,9 @@
  $('aiForm').onsubmit=async e=>{
   e.preventDefault()
   if(demo){status.textContent='Exit demo to use the assistant.';return}
+  if(loading)await loading.catch(()=>{})
+  if(selected!==c||removed)return
+  if(config?.model&&!loaded){await open();return}
   if(!config?.model)return $('aiPrefs').click()
   const text=input.value.trim()
   if(!text||$('aiSend').disabled)return
@@ -453,6 +545,20 @@
   finally{if(generation===id){restoreQueue();busy(false);status.textContent=config.model}}
  }
  input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('aiForm').requestSubmit()}}
- $('toggle').addEventListener('click',reset)
- reset()
+ let restoring=true
+ if(saved){
+  for(const l of saved.lines)line(l.text,l.style)
+  history=saved.history
+  agent.checked=saved.agent
+  c.title=saved.lines.find(l=>l.style==='mine')?.text.slice(0,48)||'Chat'
+  if(saved.running){
+   input.value=saved.queue.join('\n')
+   line('Session interrupted. Check submitted work before continuing. Unstarted tasks are in the composer.','note')
+   history.push({role:'user',content:'Previous session interrupted. Verify state before repeating any action.'})
+  }
+ }else reset()
+ restoring=false
+ return c
+ }
+ select(create())
 })()

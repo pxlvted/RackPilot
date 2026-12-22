@@ -81,6 +81,10 @@ module.exports=async function assistant(user,a,operations){
  operations=registry.operations(operations)
  const file='assistant-'+hash(user.name)+'.json'
  let config=read(file,{base:'',model:'',key:''})
+ if(['assistant:threads','assistant:store','assistant:delete'].includes(a.op)){
+  if(!config.model||config.revision!==a.revision)throw Error('Provider settings changed. Refresh the dashboard.')
+  return require('./assistant-history')(hash(user.name),hash(config.base),a)
+ }
  if(a.op==='assistant:save'){
   const base=a.base.trim().replace(/\/+$/,''),model=a.model.trim()
   endpoint(base,user.admin)

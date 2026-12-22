@@ -90,7 +90,7 @@ function dispatch(req,res,a,api){
  if(op==='auth:me')return {...profile(s.user),labels,dependencies}
  const modelInspection=op==='hub:inspect'&&['train','host','manage'].some(k=>can(s,k))
  const datasetRead=can(s,'train')&&['datasets:search','datasets:splits','datasets:rows','datasets:columns'].includes(op)
- if(modelInspection||datasetRead||['assistant:settings','assistant:save','assistant:ask'].includes(op)){
+ if(modelInspection||datasetRead||['assistant:settings','assistant:save','assistant:ask','assistant:threads','assistant:store','assistant:delete'].includes(op)){
   const operations=['list','inventory',...Object.keys(groups).filter(k=>can(s,k)).flatMap(k=>groups[k].slice(1))]
   if(can(s,'train'))operations.push('datasets:search','datasets:splits','datasets:rows')
   if(can(s,'hostssh'))operations.push('terminal')
