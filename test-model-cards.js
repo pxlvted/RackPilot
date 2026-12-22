@@ -18,7 +18,7 @@ const chunks=[],provider=require('node:http').createServer(async(req,res)=>{
  if(unavailable){res.writeHead(503);res.end();return}
  res.end(JSON.stringify({choices:[{message:{content:(JSON.parse(body).messages[0].content.includes('STEPS: N')?'STEPS: 37\n':'')+'User: Hello\nAssistant: Welcome to the test. '.repeat(4)}}]}))
 })
-let fail=true,run={}
+let fail=true,run={},hosted={}
 pool.objects=()=>[{id:run.id,name:'adapter_config.json'}]
 require('./channel')
 require.cache[require.resolve('./channel')].exports=async node=>{
@@ -41,6 +41,7 @@ async function test(){
  const settings=await require('./assistant')(user,{op:'assistant:save',base:'http://127.0.0.1:'+provider.address().port+'/v1',model:'mock',key:''},[])
  const lib=require('./model-cards')(nodes,null,async a=>{
   if(a.op==='progress')return run
+  if(a.op==='chat:state')return hosted
   assert.equal(a.op,'train')
   assert.match(a.text,/^User: Hello/)
   assert.equal(a.scratch,a.repo?undefined:'q4')
@@ -113,6 +114,20 @@ async function test(){
  assert.equal(imported[0].installed.format,'pt')
  assert.equal(lib.identify(manualRun.id).title,'Manual')
  assert.equal(lib.identify(undefined),undefined)
+ const erase={op:'cards:delete',id:card.id,run:card.run}
+ hosted={active:true,trained:{id:card.previous[0]}}
+ await assert.rejects(lib.handle(erase,user),/Unload/)
+ hosted={}
+ let attempt=0
+ pool.deleteRuns=async(ids,exports,begin)=>{
+  assert(ids.has(card.run)&&ids.has(card.previous[0]))
+  begin()
+  if(!attempt++)throw Error('Interrupted')
+ }
+ await assert.rejects(lib.handle(erase,user),/Interrupted/)
+ assert(lib.blocked(card.run))
+ assert((await lib.handle(erase,user)).deleted)
+ assert.equal(lib.identify(card.run),undefined)
  console.log('LoRA export, retry, scratch training and downloads passed with simulated workers')
 }
 provider.listen(0,'127.0.0.1',()=>test().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>provider.close()))

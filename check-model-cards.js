@@ -82,11 +82,15 @@ async function check(){
   step++
   await p.waitForSelector('#log:text("Step 2")')
   await p.keyboard.press('Escape')
-  let loaded
+  let loaded,deleteRequest
   await p.route('**/api',route=>{
    const a=route.request().postDataJSON()
    if(a.op==='list')return route.fulfill({json:[{...node,online:true,chatPipeline:true,scratchChat:true}]})
-   if(a.op==='cards:list')return route.fulfill({json:{store:{},cards:[{id:'card',name:'Fixture',description:'Brief',status:'Ready',installed:{id:'trained',format:'gguf'},output:{id:'trained',format:'gguf'}}]}})
+   if(a.op==='cards:list')return route.fulfill({json:{store:{},cards:[{id:'card',run:'trained',name:'Fixture',description:'Brief',status:'Ready',installed:{id:'trained',format:'gguf'},output:{id:'trained',format:'gguf'}}]}})
+   if(a.op==='cards:delete'){
+    deleteRequest=a
+    return route.fulfill({json:{error:'Reconnect the worker and retry deletion.'}})
+   }
    if(a.op==='chat:load'){
     loaded=a
     return route.fulfill({json:{active:true,status:'Ready',messages:[],trained:{title:'Fixture'}}})
@@ -96,6 +100,17 @@ async function check(){
   await p.reload()
   await p.click('button[data-page=Models]')
   assert.equal(await p.getByText('Train & export',{exact:true}).count(),0)
+  const erase=p.getByText('Delete model',{exact:true})
+  p.once('dialog',async d=>{
+   assert.match(d.message(),/training data/)
+   await d.dismiss()
+  })
+  await erase.click()
+  assert.equal(deleteRequest,undefined)
+  p.once('dialog',d=>d.accept())
+  await erase.click()
+  await p.waitForSelector('#modelInventory [role=status]:text("Reconnect the worker")')
+  assert.deepEqual(deleteRequest,{op:'cards:delete',id:'card',run:'trained'})
   await p.locator('.library-card').getByText('Fine-tune').click()
   await p.waitForSelector('#cardMode')
   assert.equal(await p.locator('#cardBase').count(),0)

@@ -31,7 +31,7 @@ async function localFolder(pin,category){
 async function transfer(target,mode,obj={},body){
  const n=nodes.find(n=>n.pin===target.pin)
  if(!n)throw Error('Worker is no longer paired')
- if(offline.get(n.pin)>Date.now()&&mode!=='probe'&&mode!=='get')throw Error('Server unavailable')
+ if(offline.get(n.pin)>Date.now()&&mode!=='probe'&&mode!=='get'&&mode!=='checkRun')throw Error('Server unavailable')
  if(!links.has(n)){
   const p=connect(n).then(c=>{
    c.once('close',()=>{if(links.get(n)===p)links.delete(n)})
