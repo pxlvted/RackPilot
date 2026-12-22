@@ -101,6 +101,7 @@ function dispatch(req,res,a,api){
   if(op==='accounts:list')return users.map(profile)
   if(op==='accounts:create'||op==='accounts:edit')return profile(edit(a))
  }
+ if(a.useSaved&&!can(s,'hostssh'))throw Error('Permission denied')
  if(['list','inventory'].includes(op)||Object.keys(groups).some(k=>can(s,k)&&groups[k].slice(1).includes(op)))return api(a)
  res.statusCode=403
  throw Error('Permission denied')

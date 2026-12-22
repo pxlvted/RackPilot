@@ -22,7 +22,7 @@ const catalog={
  stop:['Stop the current worker job.','pin'],
  terminal:['Hand off to interactive HOST SSH and end automation. Output stays local.','pin'],
  'host:targets':['List SSH-linked hosts, pins and saved login availability independently of worker health.'],
- 'host:login':['Verify and save or replace a pinned SSH login using a private input in chat. Never supply a password.','pin'],
+ 'host:login':['Verify the saved SSH login. Missing passwords are collected privately. Set replace only for an explicit password change or failed authentication.','pin replace?'],
  'host:diagnose':['Run a built-in diagnostic on selected SSH hosts. Topics: '+Object.keys(diagnostics).join(', ')+'.','pins topic'],
  'host:exec':['Run a command or multiline script on the SSH host as the linked login. Returns exit code and output. Default 60 seconds.','pin command timeoutSeconds?'],
  'host:batch':['Run up to 12 ordered SSH commands across servers with one review. Each commands entry is {pin,command}. Fresh shell per entry. Stops on first failure.','commands timeoutSeconds?'],
@@ -76,7 +76,7 @@ const fields={
  command:{type:'string',minLength:1,maxLength:8000},
  commands:{type:'array',minItems:1,maxItems:12,items:{type:'object',additionalProperties:false,required:['pin','command'],properties:{pin:{type:'string'},command:{type:'string',minLength:1,maxLength:8000}}}},
  pin:{type:'string',description:'Exact worker pin from list'},pins:array,rights:array,fields:array,sampleIds:array,
- allowCPU:bool,server:bool,keep:bool,mount:bool,reinstall:bool,disabled:bool,changePassword:bool,
+ replace:bool,allowCPU:bool,server:bool,keep:bool,mount:bool,reinstall:bool,disabled:bool,changePassword:bool,
  storage:{type:'object',required:['locations'],properties:{locations:{type:'object',additionalProperties:{type:'object',required:['drive','folder'],properties:{drive:{type:'string'},folder:{type:'string'}}}}}},
  repo:{type:'string',description:'owner/model'},temperature:{type:'number',minimum:0,maximum:2}
 }

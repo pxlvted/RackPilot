@@ -249,7 +249,11 @@
   const steps=commands.map(({pin,command})=>({target:hosts.find(n=>n.pin===pin),command}))
   if(steps.some(s=>!s.target))return {error:'Unknown SSH target. Select an exact pin.',hosts:hosts.map(hostSummary)}
   for(const target of new Set(steps.map(s=>s.target))){
-   if(!login&&target.hostLogin)continue
+   if(target.hostLogin&&(!login||!a.replace)){
+    if(!login)continue
+    if(!a.ensureOnly)await api('host:credential',{pin:target.pin,target,useSaved:true})
+    return {verified:!a.ensureOnly,pin:target.pin}
+   }
    const form={op:'host:login',server:target.name,host:target.host,port:target.port,username:target.username,fingerprint:target.expected}
    status.textContent='Verify SSH login'
    if(!await review(form,'password')||!active())return
@@ -469,7 +473,14 @@
     if(!sample)throw Error('Sample unavailable. Request a new dataset preview.')
     a.text=sample.text;a.source=sample.source
    }
-   const secret=['setup:start','updates:restart','drives:share','drives:scan','accounts:create'].includes(op)||op==='accounts:edit'&&a.changePassword?'password':null
+   const adminSSH=['updates:restart','drives:share','drives:scan'].includes(op)
+   if(adminSSH&&config.operations.includes('host:targets')){
+    const login=await hostAction({op:'host:login',pin:a.pin,ensureOnly:true},active)
+    if(!login||!active())return
+    if(login.error)throw Error(login.error)
+    a.useSaved=true
+   }
+   const secret=adminSSH&&!a.useSaved||['setup:start','accounts:create'].includes(op)||op==='accounts:edit'&&a.changePassword?'password':null
    if(op==='accounts:edit')delete a.changePassword
    if(secret)delete a[secret]
    if(secret||!auto.checked&&!automatic.includes(op)){

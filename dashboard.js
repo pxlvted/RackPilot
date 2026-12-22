@@ -89,6 +89,9 @@ async function api(a){
  if(sharing&&['drives:share','updates:start','updates:restart','setup:start','remove','train','chat:load','start','storage','models:delete','models:download'].includes(a.op))throw Error('A worker is connecting storage. Try again shortly.')
  if(a.op?.startsWith('setup:'))return provision(a)
  if(a.op==='updates:status')return updates.status()
+ if(a.useSaved&&['updates:restart','drives:share','drives:scan'].includes(a.op)){
+  a={...a,password:hostSSH.savedPassword}
+ }
  if(a.op==='updates:restart')return updates.restart(a.pin,a.password)
  if(a.op==='updates:start')return updates.start()
  if(a.op==='update')throw Error('Use the worker update panel')
@@ -118,6 +121,12 @@ async function api(a){
   if(!n.tunnel||t.expected!==n.tunnel.expected||t.username!==n.tunnel.username||t.host!==n.host||t.port!==n.port)throw Error('SSH target changed. Review the new link first.')
  }
  if(a.op==='host:credential'){
+  if(a.useSaved){
+   const c=await hostSSH.open(n)
+   c.end()
+   if(!nodes.includes(n))throw Error('Server changed')
+   return {}
+  }
   if(typeof a.password!=='string')throw Error('Enter the SSH password.')
   const c=await hostSSH.open(n,a.password)
   c.end()

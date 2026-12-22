@@ -52,12 +52,14 @@ async function remember(n,password,current=()=>true){
  }
  catch{throw Error('Cannot protect the SSH password. Check controller profile access.')}
 }
+async function savedPassword(n){
+ identity(n)
+ try{return (await protect(n,Buffer.from(read(file(n)).sealed,'base64'),true)).toString()}
+ catch{throw Error('Save the host SSH password from Terminal first.')}
+}
 async function open(n,password){
  identity(n)
- if(password===undefined){
-  try{password=(await protect(n,Buffer.from(read(file(n)).sealed,'base64'),true)).toString()}
-  catch{throw Error('Save the host SSH password from Terminal first.')}
- }
+ if(password===undefined)password=await savedPassword(n)
  if(typeof password!=='string'||!password||password.length>4096||/[\r\n\0]/.test(password))throw Error('Enter a valid SSH password.')
  const {username,expected}=n.tunnel
  return login({host:n.host,port:n.port,username,expected,password})
@@ -85,4 +87,4 @@ async function execute(n,command,timeoutSeconds=60,current=()=>true){
   })
  })}finally{c.end()}
 }
-module.exports={remember,exists,forget,open,execute}
+module.exports={savedPassword,remember,exists,forget,open,execute}

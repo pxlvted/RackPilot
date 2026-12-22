@@ -1,5 +1,5 @@
 // A one-time fallback for a pre-IPC Docker worker. The management key can
-// reach only the worker, so use an explicitly supplied administrator login.
+// reach only the worker, so use the linked administrator login.
 const {login}=require('./ssh-setup')
 const command='if [ "$(id -u)" = 0 ]; then echo RACK_READY; exec sh -s; elif command -v sudo >/dev/null; then exec sudo -k -S -p RACK_SUDO sh -c "echo RACK_READY; exec sh -s"; else exec doas -n sh -c "echo RACK_READY; exec sh -s"; fi'
 const script=String.raw`set -eu
@@ -12,6 +12,7 @@ case "$label" in ''|0|*[!0-9]*) exit 43;; esac
 docker restart -t 5 "$id" >/dev/null
 `
 async function admin(n,password,script,action){
+ if(typeof password==='function')password=await password(n)
  if(!n.tunnel||typeof password!=='string'||!password||password.length>4096||/[\r\n\0]/.test(password))throw Error('Enter the original SSH login password.')
  const c=await login({host:n.host,port:n.port,...n.tunnel,password})
  try{

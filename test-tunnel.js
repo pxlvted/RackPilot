@@ -60,6 +60,7 @@ async function test(){
   assert(!JSON.stringify(list).includes(password))
   const [target]=await api('host:targets')
   assert(target.pin===pin&&target.hostLogin)
+  assert.deepEqual(await api('host:credential',{pin,target,useSaved:true}),{})
   assert.match((await api('host:exec',{pin,target:{...target,port:0},command:'hostname'})).error,/target changed/)
   assert.match((await api('host:exec',{pin,target,command:'hostname',timeoutSeconds:901})).error,/timeout/)
   assert(!JSON.stringify(require('./common').read(require('fs').readdirSync(process.env.RACK_HOME).find(f=>f.startsWith('host-')&&f.endsWith('.json')))).includes(password))

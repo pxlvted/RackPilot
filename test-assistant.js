@@ -151,12 +151,21 @@ async function test(){
   assert(!requests.at(-1).tools)
   assert(!limited.operations.some(op=>op.startsWith('host:')))
   assert.equal((await post(viewer,'host:targets')).error,'Permission denied')
+  assert.equal((await post(viewer,'drives:scan',{useSaved:true})).error,'Permission denied')
   const hosts=['blue','green'].map((pin,i)=>({pin,name:pin,username:'tester',host:'192.0.2.'+(i+1),port:22,expected:'test',hostLogin:i===0}))
   const ssh=[]
   await page.route('**/api',route=>{
    const a=route.request().postDataJSON()
    if(a.op==='host:targets')return route.fulfill({json:hosts})
+   if(a.op==='drives:scan'){
+    assert(a.useSaved&&!('password' in a))
+    return route.fulfill({json:[]})
+   }
    if(a.op==='host:credential'){
+    if(a.useSaved){
+     assert(a.pin==='blue'&&!('password' in a))
+     return route.fulfill({json:{}})
+    }
     assert(a.password===key&&a.pin==='green')
     hosts[1].hostLogin=true
     return route.fulfill({json:{}})
@@ -168,7 +177,7 @@ async function test(){
    return route.fallback()
   })
   await page.check('#aiAuto')
-  replies.push({native:'host_diagnose',message:'I will check both hosts now.',args:{pins:['blue','green'],topic:'system'}},{native:'done',args:{summary:'Checked both hosts'}})
+  replies.push({native:'host_login',args:{pin:'blue'}},{native:'drives_scan',args:{pin:'blue'}},{native:'host_diagnose',message:'I will check both hosts now.',args:{pins:['blue','green'],topic:'system'}},{native:'done',args:{summary:'Checked both hosts'}})
   await page.fill('#aiInput','Check both operating systems')
   await page.click('#aiSend')
   await page.waitForSelector('#aiReview input')
