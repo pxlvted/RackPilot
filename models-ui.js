@@ -180,6 +180,8 @@ async function renderModelInventory(nodes,force=false){
   inventoryExpiry=Date.now()+(active?2500:30000)
  }catch(e){
   if(version!==inventoryVersion)return
+  const banner=panel.querySelector('.library-banner')
+  if(!banner.children.length)banner.replaceChildren(button('Retry',refresh))
   panel.querySelector('[role=status]').textContent=e.message
   inventoryExpiry=Date.now()+10000
  }
