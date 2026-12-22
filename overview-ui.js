@@ -19,7 +19,7 @@ function showOverview(n,onLogs,initial='overview'){
  const empty=text=>'<p class="ov-empty">'+esc(text)+'</p>'
  dialog.classList.add('wide')
  modal(n.name,`<div class="ov-root">
-  <div class="ov-meta"><span>${esc(n.host)}${n.port?' · TCP '+esc(n.port):''}</span><span id="ovTime" role="status"></span><button type="button" id="ovRefresh">Refresh</button></div>
+  <div class="ov-meta"><span>${esc(n.host)}${n.port?' · TCP '+esc(n.port):''}</span><span id="ovTime" role="status"></span>${!preview&&can('nodes')?'<button type="button" id="ovRename">Rename server</button>':''}<button type="button" id="ovRefresh">Refresh</button></div>
   <div class="ov-tabs">${Object.entries(tabs).map(([id,name])=>'<button type="button" data-panel="'+id+'">'+name+'</button>').join('')}</div>
   <p id="ovNotice" role="status" hidden></p>
   ${Object.keys(tabs).map(id=>'<div id="ov-'+id+'" class="ov-content" hidden></div>').join('')}
@@ -44,7 +44,7 @@ function showOverview(n,onLogs,initial='overview'){
    gauge('Memory',ratio(m.used,m.total),valid(m.used)&&valid(m.total)?size(m.used)+' / '+size(m.total):null,'#b9a2ff')+
    gauge('GPU',avg,cards.length===1?cards[0].name:cards.length?cards.length+' devices':'No GPU reported','var(--green)')
   const overview=panel('System',[
-   ['Hostname',s.hostname||n.name],['Operating system',[s.distro||s.platform||n.platform,s.release].filter(Boolean).join(' ')],
+   ['Hostname',s.hostname||n.hostname||n.name],['Operating system',[s.distro||s.platform||n.platform,s.release].filter(Boolean).join(' ')],
    ['Kernel',s.kernel],['Architecture',s.arch],['Uptime',duration(s.uptime)],['Node.js',s.node]
   ])+panel('Compute',[
    ['Machine',[s.manufacturer,s.model].filter(Boolean).join(' ')],['Processor',c.brand],['CPU temperature',quantity(c.temperature,'°C')],
@@ -122,6 +122,19 @@ function showOverview(n,onLogs,initial='overview'){
  }
  for(const b of root.querySelectorAll('[data-panel]'))b.onclick=()=>{selected=b.dataset.panel;showTab()}
  if($('ovLogs'))$('ovLogs').onclick=()=>{dialog.close();setTimeout(onLogs,20)}
+ if($('ovRename'))$('ovRename').onclick=()=>{
+  clearInterval(poll)
+  const node=currentNode()
+  dialog.classList.remove('wide')
+  modal('Rename server','<label>Server name<input id="serverName" maxlength="64" autocomplete="off"></label><p>Leave blank to use the hostname. This only changes the name in Rackpilot.</p>','Save name',async()=>{
+   await api('nodes:rename',{pin:node.pin,name:$('serverName').value})
+   inventoryExpiry=0
+  })
+  const input=$('serverName')
+  input.value=node.name
+  input.placeholder=node.hostname||node.name
+  input.select()
+ }
  if($('ovRemove'))$('ovRemove').onclick=()=>{
   if(!confirm('Remove '+n.name+' from this dashboard? The agent and jobs may keep running. Restart the agent with --reset to revoke pairing.'))return
   $('ovRemove').disabled=true

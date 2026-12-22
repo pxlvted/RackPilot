@@ -10,7 +10,7 @@ const groups={
  models:['Browse model libraries','models:list','models:settings'],
  manage:['Download, delete and configure models','models:download','models:delete','models:configure','hub'],
  storage:['Configure storage and attach drives','storage','drives:scan','drives:share'],
- nodes:['Add, provision and remove workers','remove','setup:inspect','setup:start','setup:status'],
+ nodes:['Add, rename, provision and remove workers','remove','setup:inspect','setup:start','setup:status'],
  updates:['Update and restart workers','updates:start','updates:status','updates:restart']
 }
 const labels=Object.fromEntries(Object.entries(groups).map(([k,v])=>[k,v[0]]))
@@ -101,6 +101,7 @@ function dispatch(req,res,a,api){
   if(op==='accounts:list')return users.map(profile)
   if(op==='accounts:create'||op==='accounts:edit')return profile(edit(a))
  }
+ if(op==='nodes:rename'&&can(s,'nodes'))return api(a)
  if(op==='cards:list'&&can(s,'models')||op==='cards:save'&&can(s,'manage')||
     ['cards:train','cards:retry'].includes(op)&&can(s,'manage')&&can(s,'train'))return api(a,s.user)
  if(a.useSaved&&!can(s,'hostssh'))throw Error('Permission denied')

@@ -310,6 +310,7 @@ function addNode(){
 function sshSetup(){
  const root=$('body')
  root.innerHTML='<p>Ubuntu, Debian, Mint or Alpine. Setup downloads several GB and enables a boot service. Use root, sudo with the same password, or passwordless doas. Management uses your SSH port. Setup adds a restricted key to this login for the local worker only. Keep public key login enabled.</p>'+
+ '<label>Server name (optional)<input id="sshName" maxlength="64" autocomplete="off" placeholder="Use hostname"></label>'+
  '<label>IP address (IPv4 or IPv6)<input id="sshHost" required placeholder="192.168.1.42"></label>'+
  '<label>SSH port<input id="sshPort" required type="number" min="1" max="65535" value="22"></label>'+
  '<label>Username<input id="sshUser" required autocomplete="off"></label>'+
@@ -374,7 +375,7 @@ function sshSetup(){
     return
    }
    display({host,message:'Connecting over SSH',logs:['Starting setup...']})
-   const request=api('setup:start',{host,port,reinstall,username,password:pass.value,expected:fingerprint})
+   const request=api('setup:start',{host,port,name:$('sshName').value.trim(),reinstall,username,password:pass.value,expected:fingerprint})
    clear()
    await track(await request)
   }catch(e){if(visible())note.textContent=e.message}

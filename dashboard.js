@@ -48,13 +48,14 @@ const hostSSH=require('./host-ssh')
 let training,chat
 const hostCommands=new Set()
 const updates=require('./updates')(nodes,run,connect,n=>hostCommands.has(n.pin)||active?.readyState===1&&active.workerPin===n.pin)
-async function register(n,password){
+async function register(n,password,name){
  const r=await run(n,{op:'status'})
  if(!r.name||r.error)throw Error('Worker identity check failed')
  require('./pool').invalidate(n.pin)
- n.name=r.name
+ n.hostname=r.name
  await hostSSH.remember(n,password)
  const i=nodes.findIndex(x=>x.pin===n.pin)
+ n.name=name||(nodes[i]?.hostname&&nodes[i].name!==nodes[i].hostname?nodes[i].name:r.name)
  if(i<0)nodes.push(n);else nodes[i]=n
  save('nodes',nodes)
  return n
@@ -113,7 +114,7 @@ async function api(a,user){
   return (await resp.json()).map(m=>m.id)
  }
  if(['progress','cancel','train'].includes(a.op))return training(a)
- if(a.op==='list')return Promise.all(nodes.map(async n=>({...n,...await workerStatus.list(n),hostLogin:hostSSH.exists(n)})))
+ if(a.op==='list')return Promise.all(nodes.map(async n=>({...n,...await workerStatus.list(n),name:n.name,hostLogin:hostSSH.exists(n)})))
 
  if(a.op==='host:targets')return nodes.filter(n=>n.tunnel).map(n=>({
   name:n.name,pin:n.pin,host:n.host,port:n.port,username:n.tunnel.username,expected:n.tunnel.expected,
@@ -123,6 +124,14 @@ async function api(a,user){
  if((a.op==='host:exec'||a.op==='host:credential')&&a.target){
   const t=a.target
   if(!n.tunnel||t.expected!==n.tunnel.expected||t.username!==n.tunnel.username||t.host!==n.host||t.port!==n.port)throw Error('SSH target changed. Review the new link first.')
+ }
+ if(a.op==='nodes:rename'){
+  if(typeof a.name!=='string')throw Error('Enter a server name.')
+  const hostname=n.hostname||n.name
+  const name=require('./ssh-setup').serverName(a.name)||hostname
+  save('nodes',nodes.map(node=>node===n?{...node,name,hostname}:node))
+  Object.assign(n,{name,hostname})
+  return {name}
  }
  if(a.op==='host:credential'){
   if(a.useSaved){

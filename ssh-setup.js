@@ -120,6 +120,10 @@ function install(c,password,progress,write=()=>{},publicKey,replace=false){
   })
  })
 }
+function serverName(value=''){
+ if(typeof value!=='string'||value.trim().length>64||/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/.test(value))throw Error('Use a single-line server name up to 64 characters.')
+ return value.trim()
+}
 function setup(nodes,tunnelKey,controllerKey,reconnect){
  let state={active:false}
  return async function handle(a){
@@ -132,6 +136,7 @@ function setup(nodes,tunnelKey,controllerKey,reconnect){
   if(!replace&&nodes.some(n=>n.host===host&&n.port===port&&n.tunnel))throw Error('This address is already paired.')
   if(a.op==='setup:inspect')return {fingerprint:await login({host,port})}
   if(a.op!=='setup:start'||!/^SHA256:[A-Za-z0-9+/]{43}$/.test(expected)||typeof username!=='string'||!username.trim()||username.length>128||typeof password!=='string'||!password||password.length>4096||/[\r\n\0]/.test(password))throw Error('Check the SSH credentials and fingerprint.')
+  const name=serverName(a.name)
   state={active:true,host,logs:[]}
   const log=line=>{state.logs.push(new Date().toISOString().slice(11,19)+'  '+line);if(state.logs.length>250)state.logs.shift()}
   const progress=message=>{if(state.message!==message)log(message);state.message=message}
@@ -146,11 +151,11 @@ function setup(nodes,tunnelKey,controllerKey,reconnect){
     await require('./ssh-tunnel').authorize(c,tunnelKey)
    }finally{c.end()}
    progress('Verifying the worker through SSH port '+port)
-   try{await reconnect({host,port,pin,tunnel:{username,expected}},password)}
+   try{await reconnect({host,port,pin,tunnel:{username,expected}},password,name)}
    catch(e){if(e.message.startsWith("Cannot protect"))throw e;throw Error('Installed, but the SSH tunnel failed. Check public key login and the worker service, then retry Reinstall and relink.')}
    progress('Worker installed and linked');state.active=false;state.linked=true
   })().catch(e=>{progress(e.message);state.active=false;state.failed=true})
   return state
  }
 }
-module.exports={setup,login,install,validIP}
+module.exports={serverName,setup,login,install,validIP}

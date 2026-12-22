@@ -226,6 +226,10 @@ On each server, open **… → Storage** to change the local folders. By default
 
 Recovery needs at least one reachable worker with each required file. A single server has no independent backup. Existing files remain in place. Older adapter and checkpoint records can still be read when their original servers are available. Missing base model caches may require another Hugging Face download.
 
+## Server names
+
+Enter an optional **Server name** when linking a worker. To change it later, open **Cluster ? Details ? Rename server**. Leave the field blank to restore the recorded hostname. Renaming works offline and changes only the shared Rackpilot display name. The system hostname, SSH address and model storage selection stay unchanged.
+
 ## Model cards and GGUF exports
 
 Open **Models** in live mode. **Storage** selects the paired worker that holds base models and finished exports. **Download model** takes a Hugging Face owner/model ID. Workers borrow the pinned base as needed. The page lists this library and saved cards. It does not scan or migrate other caches.

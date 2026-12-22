@@ -59,13 +59,14 @@ server.listen(0,'127.0.0.1',async()=>{
   const original=require('ssh2').Client.prototype.connect
   require('ssh2').Client.prototype.connect=function(options){return original.call(this,{...options,host})}
   let paired
-  const handle=setup([],publicKey,publicKey,async (key,secret)=>{assert(secret===password);paired=key})
-  let state=await handle({...creds,host:'203.0.113.22',op:'setup:start'})
+  const handle=setup([],publicKey,publicKey,async (key,secret,name)=>{assert(secret===password);paired={...key,name}})
+  let state=await handle({...creds,name:'  Studio GPU  ',host:'203.0.113.22',op:'setup:start'})
   for(let i=0;i<100&&state.active;i++){
    await new Promise(r=>setTimeout(r,100))
    state=await handle({op:'setup:status'})
   }
   assert(state.linked,state.message)
+  assert.equal(paired.name,'Studio GPU')
   assert.equal(paired.port,port);assert.equal(paired.host,'203.0.113.22');assert.equal(paired.tunnel.expected,expected)
   assert(!JSON.stringify(state).includes(password))
   state=await handle({...creds,host:'2001:db8::1',op:'setup:start'})
