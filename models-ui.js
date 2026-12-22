@@ -12,7 +12,14 @@ async function renderModelInventory(nodes,force=false){
   document.querySelector('main>.toolbar').before(panel)
   force=true
  }
- if(demo){panel.textContent='Exit demo to view your model library.';inventoryExpiry=0;inventoryVersion++;return}
+ if(demo){panel.innerHTML='<div class="library-empty">Exit demo to view your model library.</div>';inventoryExpiry=0;inventoryVersion++;return}
+ if(!panel.querySelector('.library-tools')){
+  panel.innerHTML='<div class="library-banner">Reading model storage…</div>'+
+   '<div class="library-tools"><h2>Library <span></span></h2><label>'+icon('search')+'<input type="search" placeholder="Search models" aria-label="Search models"></label></div>'+
+   '<p role="status"></p><div class="library-grid"></div>'
+  icons()
+  force=true
+ }
  if(!force&&Date.now()<inventoryExpiry)return
  const version=++inventoryVersion
  inventoryExpiry=Infinity
@@ -28,7 +35,7 @@ async function renderModelInventory(nodes,force=false){
   return b
  }
  const header=document.createElement('div'),notice=document.createElement('p'),grid=document.createElement('div')
- header.className='model-header'
+ header.className='library-banner'
  notice.setAttribute('role','status')
  grid.className='library-grid'
  try{
@@ -59,7 +66,10 @@ async function renderModelInventory(nodes,force=false){
      refresh()
     })
   }
-  header.innerHTML='<strong>'+esc(store.name||'Choose model storage')+'</strong>'
+  header.innerHTML='<div class="library-symbol">'+icon('layers-3')+'</div><div class="library-store"><small>Model storage</small><b></b><span></span></div>'
+  header.querySelector('b').textContent=store.name||'No server selected'
+  const summary=header.querySelector('span')
+  summary.textContent=can('manage')?'Choose a server to download base models.':'No shared storage configured.'
   if(can('manage')){
    header.append(button('Storage',()=>{
     modal('Model storage','<label>Save models on<select id="modelServer" required><option value="">Choose server</option>'+real.map(n=>'<option value="'+esc(n.pin)+'">'+esc(n.name)+'</option>').join('')+'</select></label><p>Workers fetch models as needed. Existing files stay in place.</p>','Save storage',async()=>{
@@ -76,13 +86,19 @@ async function renderModelInventory(nodes,force=false){
    }))
    header.append(button('New model',()=>edit(),true))
   }
-  header.append(button('Refresh',refresh))
+  const reload=button('Refresh',refresh)
+  reload.title='Refresh library'
+  reload.setAttribute('aria-label',reload.title)
+  reload.innerHTML=icon('refresh-cw')
+  header.append(reload)
   let rows=[],active=cards.some(c=>c.active)
   if(server){
+   summary.textContent='Cache unavailable'
    try{
     const data=await api('models:list',{pin:store.pin})
     if(!Array.isArray(data.rows))throw Error('Update the storage worker.')
     rows=data.rows
+    summary.textContent=rows.length+' cached '+(rows.length===1?'repository':'repositories')+' · '+(rows.reduce((sum,r)=>sum+r.bytes,0)/1024**3).toFixed(2)+' GiB'
     if(data.task&&!data.task.active&&data.task.status!=='Downloaded')notice.textContent=data.task.repo+' ? '+data.task.status
     if(data.task?.active){active=true;notice.textContent=data.task.repo+' · '+data.task.status}
    }catch(e){notice.textContent='Storage unavailable · '+e.message}
@@ -97,8 +113,26 @@ async function renderModelInventory(nodes,force=false){
   for(const c of models.values()){
    const card=document.createElement('section'),actions=document.createElement('div')
    card.className='library-card'
-   const info=c.cached?(c.cached.bytes/1024**3).toFixed(2)+' GiB · '+(c.cached.revisions.length?'Cached':c.cached.reason):c.repo?'Cache unconfirmed':'Draft'
-   card.innerHTML='<small>'+esc(c.status||info)+'</small><h3>'+esc(c.name)+'</h3><div>'+esc(c.repo||c.base||'No base selected')+'</div><p>'+esc(c.description||'No description yet.')+'</p>'
+   const cached=c.cached?.revisions.length,failed=c.status?.startsWith('Failed')
+   const state=c.active?'active':failed?'failed':c.output||cached?'ready':'draft'
+   const info=c.cached?(cached?'Cached':'Incomplete'):c.repo?'Cache unconfirmed':'Draft'
+   const base=c.repo||c.base
+   card.dataset.state=state
+   card.dataset.search=[c.name,base,c.description].join(' ').toLowerCase()
+   actions.className='library-actions'
+   card.innerHTML='<div class="library-meta">'+icon(c.output?'package':c.repo?'box':'file-text')+
+    '<span>'+esc(failed?'Failed':c.status||info)+'</span>'+
+    (c.cached?'<code>'+(c.cached.bytes/1024**3).toFixed(2)+' GiB</code>':'')+'</div>'+
+    '<h3>'+esc(c.name===c.repo?c.name.split('/').pop():c.name)+'</h3>'+
+    '<div class="library-base">'+esc(base||'No base selected')+'</div>'+
+    '<p>'+esc(c.description||'No description yet.')+'</p>'
+   const warning=failed?c.status:(!cached&&c.cached?.reason)
+   if(warning){
+    const detail=document.createElement('div')
+    detail.className='library-warning'
+    detail.textContent=warning
+    card.append(detail)
+   }
    if(!c.active&&can('manage'))actions.append(button('Edit .md',()=>edit(c)))
    else actions.append(button('Read .md',()=>modal(c.name,'<pre class="brief-read">'+esc(c.description||'No description yet.')+'</pre>')))
    if(can('train')&&can('manage')&&!c.active){
@@ -114,17 +148,39 @@ async function renderModelInventory(nodes,force=false){
    }))
    if(c.output){
     const links=document.createElement('div')
+    links.className='library-files'
     links.innerHTML=['F16','Q4_K_M','Q8_0'].map(v=>'<a download href="/'+esc(c.output.id)+'-'+v+'.gguf">'+v+'.gguf</a>').join('')
     card.append(links)
    }
    card.append(actions);grid.append(card)
   }
-  if(!models.size)grid.textContent='No models yet. Create a card or download a base model.'
-  panel.replaceChildren(header,notice,grid)
+  const tools=panel.querySelector('.library-tools'),search=tools.querySelector('input')
+  const empty=document.createElement('div')
+  empty.className='library-empty'
+  empty.innerHTML=icon(models.size?'search':'boxes')+'<h2></h2><p></p>'
+  grid.append(empty)
+  const entries=[...grid.querySelectorAll('.library-card')]
+  search.oninput=()=>{
+   const query=search.value.trim().toLowerCase()
+   let count=0
+   for(const entry of entries){
+    entry.hidden=!entry.dataset.search.includes(query)
+    if(!entry.hidden)count++
+   }
+   tools.querySelector('span').textContent=query?count+' / '+models.size:count
+   empty.hidden=count>0
+   empty.querySelector('h2').textContent=models.size?'No matching models':server&&notice.textContent?'No model cards to show':'Your library is empty'
+   empty.querySelector('p').textContent=models.size?'Try another name, repository or description.':can('manage')?'Select New model to write a training brief'+(server?', or download a base model from Hugging Face.':'.'):'Models will appear here when added.'
+  }
+  search.oninput()
+  panel.querySelector('.library-banner').replaceWith(header)
+  panel.querySelector('[role=status]').replaceWith(notice)
+  panel.querySelector('.library-grid').replaceWith(grid)
+  icons()
   inventoryExpiry=Date.now()+(active?2500:30000)
  }catch(e){
   if(version!==inventoryVersion)return
-  panel.textContent=e.message
+  panel.querySelector('[role=status]').textContent=e.message
   inventoryExpiry=Date.now()+10000
  }
 }
