@@ -18,15 +18,18 @@ function picker(n,i){
  if(page!=='Cluster'||!can('train'))return text
  return '<label class="pick" title="'+(available(n)?'Include in shared training':state(n)==='Idle'?'Upgrade the agent':'Only idle computers can join')+'"><input type="checkbox" aria-label="Select '+esc(n.name)+'" ' +(available(n)?'':'disabled')+'>'+text+'</label>'
 }
-function team(){
+function team(visible=visibleNodes(demo?samples:real)){
  const all=demo?samples:real
  for(const pin of selected)if(!all.some(n=>n.pin===pin&&available(n)))selected.delete(pin)
- const idle=all.filter(available)
+ const idle=visible.filter(available)
+ const hidden=selected.size-idle.filter(n=>selected.has(n.pin)).length
  $('team').querySelector('b').textContent=can('train')?(can('chat')?'Train or host a model':'Train a model'):'Model chat'
  $('team').hidden=page!=='Cluster'||!all.length
- $('hint').textContent=selected.size+' selected · '+(all.some(n=>state(n)==='Idle'&&!available(n))?'Update older agents to enable selection':idle.length?'Select idle nodes for training':'No eligible idle nodes')
- $('selectIdle').textContent=selected.size?'Clear selection':'Select idle'
- $('selectIdle').disabled=!idle.length
+ const hint=hidden?hidden+' hidden by filters':idle.length?'Select idle nodes for training':
+  visible.some(n=>state(n)==='Idle'&&!available(n))?'Update older agents to enable selection':'No eligible idle nodes in view'
+ $('hint').textContent=selected.size+' selected · '+hint
+ $('selectIdle').textContent=selected.size?'Clear selection':visible.length<all.length?'Select visible idle':'Select idle'
+ $('selectIdle').disabled=!selected.size&&!idle.length
  $('train').textContent=selected.size>1?'Train together':'Train model'
  $('train').disabled=selected.size===0||(!demo&&latest.active)
  const r=demo?preview:latest
@@ -46,7 +49,7 @@ $('grid').onchange=e=>{
  team()
 }
 $('selectIdle').onclick=()=>{
- if(selected.size)selected.clear();else (demo?samples:real).filter(available).forEach(n=>selected.add(n.pin))
+ if(selected.size)selected.clear();else visibleNodes(demo?samples:real).filter(available).forEach(n=>selected.add(n.pin))
  render()
 }
 $('train').onclick=()=>{

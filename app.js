@@ -53,12 +53,26 @@ function card(n,i){
  <div class="job">${icon(run?'activity':'minus')}${esc(run?n.job.name:n.online?n.job?'Last exit · '+n.job.exit:n.delayed?'Waiting for status':'Ready for work':n.checking?'Connecting':n.job?'Last seen: '+n.job.name:'Offline')}</div>
  <div class="row"><button data-action="${run?'logs':'start'}" ${!n.online?'disabled':''}>${icon(run?'scroll-text':'play')}${run?'View logs':'Run job'}</button><button title="Models" aria-label="Models" data-action="models">${icon('box')}</button><button title="SSH terminal" data-action="ssh" ${!n.tunnel&&!demo?'disabled':''}>${icon('square-terminal')}</button><button title="Server overview and storage" data-action="more">${icon('ellipsis')}</button></div></article>`
 }
-function render(record=false){ team();showChat()
+let listFailed=false,listRequest=0
+function displayConnection(){
+ const stale=listFailed&&!demo
+ $('mode').textContent=demo?'Demo cluster · simulated':stale?'Controller unavailable':'Local cluster · '+(ready?'live':'connecting')
+ $('mode').classList.toggle('stale',stale)
+ $('connectionNotice').hidden=!stale
+ $('connectionText').textContent=ready?'Showing the last known node status. Retrying automatically.':'Waiting for the controller. Retrying automatically.'
+}
+function visibleNodes(all){
+ const query=$('search').value.trim().toLowerCase()
+ return all.filter(n=>(page!=='Workloads'||n.job)&&(page!=='Terminal'||demo||n.tunnel)&&
+  [n.name,n.host,...(n.gpus||[]).map(g=>g.name),page==='Workloads'?n.job.name:''].join(' ').toLowerCase().includes(query)&&
+  (!$('filter').selectedIndex||state(n)===$('filter').value))
+}
+function render(record=false){ showChat()
  const all=demo?samples:real,on=all.filter(n=>n.online),jobs=on.filter(n=>n.job?.running),gpu=on.flatMap(n=>n.gpus||[]).filter(g=>Number.isFinite(g.busy))
  const avg=gpu.length?Math.round(gpu.reduce((a,g)=>a+g.busy,0)/gpu.length):null
  const values=[on.length,jobs.length,avg,Math.round(on.reduce((a,n)=>a+n.used,0)/gb)]
  if(record){historyData.push(values);historyData=historyData.slice(-24)}
- $('mode').textContent=demo?'Demo cluster · simulated':'Local cluster · '+(ready?'live':'connecting')
+ displayConnection()
  $('toggle').textContent=demo?'Exit demo':'Try demo'
  $('title').textContent=page==='Cluster'?'Cluster overview':page
  document.title='Rackpilot · '+page
@@ -84,9 +98,8 @@ function render(record=false){ team();showChat()
  $('filter').lastElementChild.hidden=page==='Terminal'
  $('search').setAttribute('aria-label',page==='Workloads'?'Search jobs and nodes':'Search nodes and GPUs')
  $('search').placeholder=page==='Workloads'?'Find job or node…':'Find node or GPU…'
- const list=all.filter(n=>(page!=='Workloads'||n.job)&&(page!=='Terminal'||demo||n.tunnel)&&
-  [n.name,n.host,...(n.gpus||[]).map(g=>g.name),page==='Workloads'?n.job.name:''].join(' ').toLowerCase().includes(query)&&
-  (!$('filter').selectedIndex||state(n)===$('filter').value))
+ const list=visibleNodes(all)
+ team(list)
  $('section').textContent=(page==='Workloads'?'Recent jobs':page==='Terminal'?'SSH hosts':'Nodes')+' ('+list.length+')'
  const grid=$('grid')
  const assistant=page==='Assistant'
@@ -101,9 +114,13 @@ function render(record=false){ team();showChat()
  if(grid.hidden)return
  if(!list.length){
   icons()
+  if(!ready&&!demo){
+   grid.innerHTML='<div class="empty"><h2>'+(listFailed?'Node status unavailable':'Loading nodes…')+'</h2></div>'
+   return
+  }
   const pair=!all.length&&can('nodes')
   const title=!all.length?(pair?'Connect your first computer':'No nodes connected'):filtered?'No results':page==='Workloads'?'No jobs yet':'No SSH hosts'
-  const hint=pair?'Link a Linux server over SSH.':filtered?'Clear the filters to see all available results.':page==='Workloads'?'Start a job from the Cluster page.':'Use Add node to link a server over SSH.'
+  const hint=pair?'Link a Linux server over SSH.':!all.length?'Ask an administrator to add a node.':filtered?'Clear the filters to see all available results.':page==='Workloads'?'Start a job from the Cluster page.':can('nodes')?'Use Add node to link a server over SSH.':'Ask an administrator to link a server over SSH.'
   grid.innerHTML=`<div class="empty">${tower('#b3f674')}<h2>${title}</h2><p>${hint}</p>${pair?'<button class="primary" data-action="pair">Add node</button>':''}</div>`
   return
  }
@@ -131,8 +148,29 @@ function render(record=false){ team();showChat()
  icons()
 }
 async function refresh(){
- try{real=await api('list');if(!ready&&!real.length&&localStorage.mode!=='live')demo=true;ready=true;if(!demo||!historyData.length)render(true)}
- catch{$('mode').textContent='Controller unavailable'}
+ const request=++listRequest
+ let nodes
+ try{
+  nodes=await api('list')
+  if(!Array.isArray(nodes))throw Error('Invalid node list')
+ }catch{
+  if(request!==listRequest)return
+  listFailed=true
+  if(!ready&&!demo)render()
+  else displayConnection()
+  return
+ }
+ if(request!==listRequest)return
+ listFailed=false
+ real=nodes
+ if(!ready&&!real.length&&localStorage.mode!=='live')demo=true
+ ready=true
+ if(!demo||!historyData.length)render(true)
+}
+$('retryConnection').onclick=async e=>{
+ const button=e.currentTarget
+ button.disabled=true
+ try{await refresh()}finally{button.disabled=false}
 }
 function demoHistory(){return Array.from({length:16},(_,i)=>[3+Math.floor(i/7),1+Math.floor(i/6),45+Math.sin(i)*10+i,76+i*4])}
 function switchMode(d){ selected.clear()
@@ -143,10 +181,19 @@ function switchMode(d){ selected.clear()
  else if(page!=='Assistant'||d)navigate('Cluster',true)
  render(true)
 }
+let modalVersion=0
 function modal(title,html,label,fn){
+ const version=++modalVersion
  $('modalTitle').textContent=title;$('body').innerHTML=html;$('error').textContent='';$('submit').hidden=!label;$('submit').textContent=label||'';$('submit').disabled=false
  $('form').onsubmit=async e=>{e.preventDefault();if(!fn)return;$('submit').disabled=true
- try{await fn();dialog.close();await refresh();render()}catch(err){$('error').textContent=err.message}finally{$('submit').disabled=false}}
+ try{
+  await fn()
+  if(version===modalVersion&&dialog.open)dialog.close()
+  await refresh()
+  if(demo)render()
+ }catch(err){
+  if(version===modalVersion&&dialog.open)$('error').textContent=err.message
+ }finally{if(version===modalVersion)$('submit').disabled=false}}
  dialog.showModal();icons()
 }
 dialog.onclose=()=>{clearInterval(poll);socket?.close();term?.dispose();dialog.classList.remove('wide')}
