@@ -56,15 +56,23 @@ async function renderModelInventory(nodes,force=false){
    if(!settings.model)return modal('Connect a provider','<p>Open User settings and save your OpenAI-compatible URL, model and API key first.</p>')
    const workers=real.filter(available)
    modal('Train '+c.name,'<p>Your saved Description.md will be sent to <strong>'+esc(settings.model)+'</strong> at '+esc(settings.base)+' to generate examples. Provider charges may apply.</p>'+
-    (c.repo?'<p>Base · '+esc(c.repo)+'</p>':'<label>Hugging Face base model<input id="cardBase" required list="cardBases" placeholder="Qwen/Qwen2.5-0.5B-Instruct"></label><datalist id="cardBases">'+rows.map(r=>'<option value="'+esc(r.repo)+'"></option>').join('')+'</datalist>')+
-    '<label>LoRA steps<input type="number" id="cardSteps" min="1" max="10000" value="20" required></label><b>Training workers</b>'+
+    (c.repo?'<p>Base · '+esc(c.repo)+'</p>':'<label>Hugging Face base model (optional)<input id="cardBase" list="cardBases" placeholder="Leave blank to train from scratch"></label><datalist id="cardBases">'+rows.map(r=>'<option value="'+esc(r.repo)+'"></option>').join('')+'</datalist>')+
+    '<label>Training steps<input type="number" id="cardSteps" min="1" max="10000" value="20" required></label><b>Training workers</b>'+
     (workers.map(n=>'<label class="model-cpu"><input type="checkbox" name="compute" value="'+esc(n.pin)+'" '+(workers.length===1?'checked':'')+'>'+esc(n.name)+' '+esc(memoryLabel(n))+'</label>').join('')||'<p>No idle workers available.</p>')+
-    '<label class="model-cpu"><input type="checkbox" id="cardCpu">Allow CPU fallback</label><p>Exports F16, Q4_K_M and Q8_0 on '+esc(server.name)+' using llama.cpp. Each run starts from the base model.</p>','Generate & train',async()=>{
+    '<label class="model-cpu"><input type="checkbox" id="cardCpu">Allow CPU fallback</label><p id="cardMode"></p>','Generate & train',async()=>{
      const pins=[...$('body').querySelectorAll('[name=compute]:checked')].map(el=>el.value)
      if(!pins.length)throw Error('Select a training worker.')
+     if(!server&&(c.repo||$('cardBase').value.trim()))throw Error('Select model storage in Models to fine-tune a base model.')
      await api('cards:train',{id:c.id,description:c.description,pin:store.pin,pins,repo:c.repo||$('cardBase').value.trim(),steps:+$('cardSteps').value,allowCPU:$('cardCpu').checked,revision:settings.revision})
      refresh()
     })
+   function showMode(){
+    $('cardMode').textContent=c.repo||$('cardBase').value.trim()
+     ?server?'Fine-tune with LoRA and export F16, Q4_K_M and Q8_0 GGUF files on '+server.name+'.':'Select model storage in Models to fine-tune a base model.'
+     :'Train a small byte-level GRU from scratch. Download the PyTorch model (.pt) from this card. This model cannot be used in Rackpilot Chat.'
+   }
+   if(!c.repo)$('cardBase').oninput=showMode
+   showMode()
   }
   header.innerHTML='<div class="library-symbol">'+icon('layers-3')+'</div><div class="library-store"><small>Model storage</small><b></b><span></span></div>'
   header.querySelector('b').textContent=store.name||'No server selected'
@@ -116,7 +124,7 @@ async function renderModelInventory(nodes,force=false){
    const cached=c.cached?.revisions.length,failed=c.status?.startsWith('Failed')
    const state=c.active?'active':failed?'failed':c.output||cached?'ready':'draft'
    const info=c.cached?(cached?'Cached':'Incomplete'):c.repo?'Cache unconfirmed':'Draft'
-   const base=c.repo||c.base
+   const base=c.repo||c.base||(c.scratch?'From scratch (GRU)':'')
    card.dataset.state=state
    card.dataset.search=[c.name,base,c.description].join(' ').toLowerCase()
    actions.className='library-actions'
@@ -137,7 +145,7 @@ async function renderModelInventory(nodes,force=false){
    else actions.append(button('Read .md',()=>modal(c.name,'<pre class="brief-read">'+esc(c.description||'No description yet.')+'</pre>')))
    if(can('train')&&can('manage')&&!c.active){
     if(c.retry)actions.append(button('Retry export',async()=>{await api('cards:retry',{id:c.id});refresh()}))
-    if(c.description?.trim()&&server)actions.append(button('Train & export',()=>train(c),true))
+    if(c.description?.trim()&&(server||!c.repo))actions.append(button('Train & export',()=>train(c),true))
    }
    if(c.description)actions.append(button('Download .md',()=>{
     const a=document.createElement('a')
@@ -149,7 +157,7 @@ async function renderModelInventory(nodes,force=false){
    if(c.output){
     const links=document.createElement('div')
     links.className='library-files'
-    links.innerHTML=['F16','Q4_K_M','Q8_0'].map(v=>'<a download href="/'+esc(c.output.id)+'-'+v+'.gguf">'+v+'.gguf</a>').join('')
+    links.innerHTML=c.output.format==='pt'?'<a download href="/'+esc(c.output.id)+'.pt">model.pt</a>':['F16','Q4_K_M','Q8_0'].map(v=>'<a download href="/'+esc(c.output.id)+'-'+v+'.gguf">'+v+'.gguf</a>').join('')
     card.append(links)
    }
    card.append(actions);grid.append(card)

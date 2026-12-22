@@ -53,6 +53,26 @@ async function test(){
  let data=''
  await lib.download(card.output.id,'F16',Object.assign(new Writable({write(b,e,cb){data+=b;cb()}}),{writeHead(){}}))
  assert.equal(data,'GGUFtest')
- console.log('Card, provider, chunked adapter, retry and download passed with simulated workers')
+ require('./model-store').configure(nodes,nodes[0],{server:false})
+ pool.objects=()=>[{id:run.id,name:'model.pt'}]
+ pool.get=async(id,name)=>{
+  assert.equal(id,run.id)
+  assert.equal(name,'model.pt')
+  return Buffer.from('checkpoint')
+ }
+ const request={op:'cards:train',id:card.id,description:card.description,revision:settings.revision,pins:['worker'],steps:1}
+ await assert.rejects(lib.handle({...request,repo:'bad'},user),/owner/)
+ for(const repo of [undefined,'','  ']){
+  await lib.handle({...request,repo},user)
+  while(lib.busy())await new Promise(r=>setImmediate(r))
+  assert.equal(run.repo,undefined)
+  assert.equal(card.status,'Ready')
+  assert.deepEqual(card.output,{id:run.id,format:'pt'})
+  await assert.rejects(lib.download(run.id,'F16'),/format/)
+  let result
+  await lib.download(run.id,'pt',{writeHead(){},end(b){result=b.toString()}})
+  assert.equal(result,'checkpoint')
+ }
+ console.log('LoRA export, retry, scratch training and downloads passed with simulated workers')
 }
 provider.listen(0,'127.0.0.1',()=>test().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>provider.close()))

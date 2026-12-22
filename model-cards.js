@@ -28,6 +28,12 @@ module.exports=function modelCards(nodes,connect,api){
     c.status=r.status+' · '+r.step+'/'+r.steps
     await new Promise(resolve=>setTimeout(resolve,2500))
    }
+   if(c.scratch){
+    if(!pool.objects().some(o=>o.id===c.run&&o.name==='model.pt'))throw Error('Missing trained model')
+    c.output={id:c.run,format:'pt'}
+    c.status='Ready'
+    return
+   }
    c.status='Exporting GGUF'
    c.retry=true
    persist()
@@ -64,19 +70,19 @@ module.exports=function modelCards(nodes,connect,api){
   if(!c||busy)throw Error('Choose a saved card and finish any active build first.')
   if(a.op==='cards:retry'&&c.retry){finish(c);return {}}
   if(a.op!=='cards:train'||!c.description.trim())throw Error('Save a model brief first.')
-  const store=library.server(nodes)
-  if(!store||store.pin!==a.pin)throw Error('Check model storage and reopen training.')
+  const repo=c.repo||(typeof a.repo==='string'?a.repo.trim():a.repo)
+  if(repo!==undefined&&repo!==''&&(typeof repo!=='string'||!/^[a-zA-Z0-9][\w.-]*\/[a-zA-Z0-9][\w.-]*$/.test(repo)||repo.includes('..')||repo.includes('--')||repo.length>160))throw Error('Use a Hugging Face owner/model ID')
+  const store=repo&&library.server(nodes)
+  if(repo&&(!store||store.pin!==a.pin))throw Error('Check model storage and reopen training.')
   if((await api({op:'progress'})).active||busy||c.active)throw Error('Training already active')
   busy=true
   preparing=c
   try{
-   const repo=c.repo||a.repo
-   if(typeof repo!=='string'||!/^[a-zA-Z0-9][\w.-]*\/[a-zA-Z0-9][\w.-]*$/.test(repo)||repo.includes('..')||repo.includes('--')||repo.length>160)throw Error('Use a Hugging Face owner/model ID')
    if(!Array.isArray(a.pins)||!a.pins.length||new Set(a.pins).size!==a.pins.length||a.pins.some(pin=>!nodes.some(n=>n.pin===pin))||!Number.isInteger(a.steps)||a.steps<1||a.steps>10000)throw Error('Check training workers and steps')
    if(a.description!==c.description)throw Error('Brief changed. Refresh before sending it.')
    const text=await require('./assistant').examples(user,c.description,a.revision)
-   const run=await api({op:'train',repo,pins:a.pins,steps:a.steps,allowCPU:a.allowCPU,name:c.name,text})
-   Object.assign(c,{active:true,pin:store.pin,run:run.id,base:run.repo,status:'Training',retry:false})
+   const run=await api({op:'train',repo:repo||undefined,pins:a.pins,steps:a.steps,allowCPU:a.allowCPU,name:c.name,text})
+   Object.assign(c,{active:true,pin:repo?store.pin:undefined,run:run.id,base:repo,scratch:!repo,status:'Training',retry:false})
    persist()
    finish(c)
    return {}
@@ -85,6 +91,13 @@ module.exports=function modelCards(nodes,connect,api){
  async function download(id,variant,res){
   const output=cards.find(c=>c.output?.id===id)?.output
   if(!output)throw Error('Unknown export')
+  if(output.format==='pt'){
+   if(variant!=='pt')throw Error('Unknown format')
+   const data=await require('./pool').get(id,'model.pt')
+   res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Length':data.length,'Content-Disposition':'attachment; filename="'+id+'.pt"'})
+   return res.end(data)
+  }
+  if(variant==='pt')throw Error('Unknown format')
   await source(output.pin,async send=>{
    const {size}=await send({op:'artifact',id,variant})
    if(!Number.isSafeInteger(size)||size<=4)throw Error('Missing file')
