@@ -56,17 +56,19 @@ async function renderModelInventory(nodes,force=false){
    if(!workers.length)throw Error(output.format?'Choose an idle worker with the latest Rackpilot update.':'No idle chat workers available.')
    modal('Run '+c.name,(output.format?'<p>Choose one worker for byte-level text completion. CPU is used when CUDA is unavailable.</p>':'<p>Choose workers to load the trained adapter and its pinned base.</p>')+
     workers.map(n=>'<label class="model-cpu"><input name="runWorker" type="'+(output.format?'radio':'checkbox')+'" value="'+esc(n.pin)+'" '+(workers.length===1?'checked':'')+'>'+esc(n.name)+' '+esc(memoryLabel(n))+'</label>').join('')+
-    (output.format?'':'<label class="model-cpu"><input type="checkbox" id="runCpu">Allow CPU fallback</label>'),'Run & chat',async()=>{
+    (output.format?'':'<label class="model-cpu"><input type="checkbox" id="runCpu">Allow CPU fallback</label>')+loadControls(!!output.format),'Run & chat',async()=>{
      if(demo||page!=='Models')return
      const pins=[...$('body').querySelectorAll('[name=runWorker]:checked')].map(el=>el.value)
      if(!pins.length)throw Error('Select a worker.')
+     const options=loadOptions($('body'),!!output.format)
      const allowCPU=!!output.format||$('runCpu').checked
      selected.clear()
      pins.forEach(pin=>selected.add(pin))
      dialog.close()
      chatTab.click()
-     await chatAction('load',{pins,adapter:output.id,allowCPU})
+     await chatAction('load',{...options,pins,adapter:output.id,allowCPU})
     })
+   bindPreview($('body'),()=>({adapter:output.id,pins:[...$('body').querySelectorAll('[name=runWorker]:checked')].map(el=>el.value)}))
   }
   function edit(c={},continueTraining=false){
    modal(c.name?'Edit model':'New model','<label>Model name<input id="cardName" required maxlength="80"></label><label>Description.md<textarea id="brief" maxlength="32000" placeholder="# Purpose&#10;&#10;Describe the intended users, behavior, tone and examples."></textarea></label><p>Shared with everyone who can browse models.</p>',continueTraining?'Save & continue':'Save card',async()=>{
@@ -321,6 +323,22 @@ function renderModels(root,node){
   if(t.total){bar.max=t.total;bar.value=t.done}
   task.append(line,bar)
  }
+ function configureRun(title,model,scratch=false){
+  const allowCPU=scratch||find('.model-cpu input').checked
+  const request={pins:[pin],...model}
+  modal(title,'<p>'+esc(node.name)+' '+esc(memoryLabel(node))+'</p>'+loadControls(scratch),'Load model',async()=>{
+   if(demo||!can('host'))return
+   const options=loadOptions($('body'),scratch)
+   selected.clear();selected.add(pin)
+   dialog.close()
+   chatTab.click()
+   $('chatCpu').checked=allowCPU
+   if(model.repo)$('chatRepo').value=model.repo
+   await chatAction('load',{...options,...request,allowCPU})
+  })
+  bindPreview($('body'),()=>request)
+  $('body').querySelector('.load-options').open=true
+ }
  function action(label,handler){
   const b=document.createElement('button')
   b.type='button';b.textContent=label
@@ -353,11 +371,7 @@ function renderModels(root,node){
      const run=action('Run & chat',async()=>{
       if((await api('chat:state')).active)throw Error('Unload the current model in Chat first.')
       if(!live())return
-      const allowCPU=!!m.format||find('.model-cpu input').checked
-      selected.clear();selected.add(pin)
-      dialog.close()
-      chatTab.click()
-      await chatAction('load',{pins:[pin],adapter:m.id,allowCPU})
+      configureRun(m.title||m.repo,{adapter:m.id},!!m.format)
      })
      run.className='primary'
      run.disabled=busy||!!m.format&&!node.scratchChat
@@ -380,13 +394,7 @@ function renderModels(root,node){
     const run=action('Run & chat',async()=>{
      if((await api('chat:state')).active)throw Error('Unload the current model in Chat first.')
      if(!live())return
-     const allowCPU=find('.model-cpu input').checked
-     selected.clear();selected.add(pin)
-     dialog.close()
-     chatTab.click()
-     $('chatRepo').value=m.repo
-     $('chatCpu').checked=allowCPU
-     await chatAction('load',{pins:[pin],repo:m.repo,localRevision:rev,allowCPU})
+     configureRun(m.repo,{repo:m.repo,localRevision:rev})
     })
     run.className='primary';run.disabled=busy||!rev
     const remove=action('Delete',async()=>{

@@ -18,6 +18,10 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms))
 async function test(){
  const fixture=path.join(root,'fixture')
  execFileSync('python',['tiny_fixture.py',fixture])
+ const configPath=path.join(fixture,'config.json')
+ const config=JSON.parse(fs.readFileSync(configPath))
+ config.max_position_embeddings=131072
+ fs.writeFileSync(configPath,JSON.stringify(config))
  process.env.RACK_HOME=path.join(root,'13843')
  const {keys,save,hash}=require('./common'),{utils}=require('ssh2')
  const controller=keys('controller'),nodes=[]
@@ -46,12 +50,20 @@ async function test(){
  const del=key=>api('models:delete',{pin,repo,key})
  assert((await del('b'.repeat(64))).error)
  console.log('Inventory, file sizes and stale deletion protection passed')
- let state=await api('chat:load',{pins:[pin],repo,localRevision:revision,allowCPU:true})
+ const preview=await api('chat:preview',{pins,repo,localRevision:revision})
+ assert.equal(preview.context,131072,preview.error)
+ assert.equal(preview.layers,4)
+ const layout=[{pin:pins[1],cpu:true,count:1},{pin,cpu:true,count:3}]
+ let state=await api('chat:load',{pins,repo,localRevision:revision,layout,settings:{context:65536,attention:'sdpa'}})
  while(state.active&&state.status!=='Ready'){await sleep(500);state=await api('chat:state')}
  assert.equal(state.status,'Ready',state.reason||state.error)
+ assert.equal(state.contextLimit,65536)
+ assert.deepEqual(state.stages.map(s=>[s.index,...s.layers]),[[1,0,1],[0,1,4]])
+ console.log('Model preview, 64K context and manual two-worker placement passed')
  assert.match((await del(rows[0].key)).error,/busy/)
  await api('chat:unload',{id:state.id})
  for(let i=0;i<40&&(await api('list'))[0].job.running;i++)await sleep(300)
+ if(process.argv.includes('--placement'))return
  const result=await del((await list()).rows[0].key)
  assert(result.deleted,result.error)
  assert.equal((await list()).rows.length,0)

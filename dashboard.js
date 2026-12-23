@@ -27,7 +27,7 @@ async function run(n,a){
  if(a.op==='status')a={op:'status',handshake:performance.now()-started}
  if(['start','models:download'].includes(a.op))watch(n)
  try{return await new Promise((resolve,reject)=>{
- const timer=setTimeout(()=>reject(Error('Request timed out')),['status','logs','stop','models:list','models:delete','models:download','inventory','storage','volumes','start'].includes(a.op)?30000:8000)
+ const timer=setTimeout(()=>reject(Error('Request timed out')),['model:describe','status','logs','stop','models:list','models:delete','models:download','inventory','storage','volumes','start'].includes(a.op)?30000:8000)
  c.once('close',()=>{clearTimeout(timer);reject(Error('Offline'))})
  c.exec(JSON.stringify(a),(err,s)=>{
  if(err)return reject(err)
@@ -107,7 +107,7 @@ async function api(a,user){
  if(a.op?.startsWith('install:'))throw Error('Reload Rackpilot to use the standalone installer.')
  if(a.op?.startsWith('chat:'))return chat(a)
  if(a.op?.startsWith('pool:'))throw Error('Storage is managed on each worker')
- if(a.op==='model:source'||a.op==='train'&&a.borrow)throw Error('Internal model operation')
+ if(a.op==='model:describe'||a.op==='model:source'||a.op==='train'&&a.borrow)throw Error('Internal model operation')
  if(a.op==='vault')throw Error('Internal storage operation')
  if(a.op==='hub'){
   const url=new URL('https://huggingface.co/api/models')
@@ -193,7 +193,7 @@ async function api(a,user){
  return result
 }
 const accounts=require('./accounts')
-const files={'/assistant-ui.js':'assistant-ui.js','/assistant.css':'assistant.css','/access.js':'access.js','/models-ui.js':'models-ui.js','/models.css':'models.css','/update-ui.js':'update-ui.js','/update.css':'update.css','/storage-ui.js':'storage-ui.js','/overview-ui.js':'overview-ui.js','/storage.css':'storage.css','/overview.css':'overview.css','/chat-ui.js':'chat-ui.js','/shared-ui.js':'shared-ui.js','/':'index.html','/app.js':'app.js','/style.css':'style.css','/icons.js':'node_modules/lucide/dist/umd/lucide.min.js','/term.js':'node_modules/@xterm/xterm/lib/xterm.js','/term.css':'node_modules/@xterm/xterm/css/xterm.css'}
+const files={'/placement.js':'placement.js','/assistant-ui.js':'assistant-ui.js','/assistant.css':'assistant.css','/access.js':'access.js','/models-ui.js':'models-ui.js','/models.css':'models.css','/update-ui.js':'update-ui.js','/update.css':'update.css','/storage-ui.js':'storage-ui.js','/overview-ui.js':'overview-ui.js','/storage.css':'storage.css','/overview.css':'overview.css','/chat-ui.js':'chat-ui.js','/shared-ui.js':'shared-ui.js','/':'index.html','/app.js':'app.js','/style.css':'style.css','/icons.js':'node_modules/lucide/dist/umd/lucide.min.js','/term.js':'node_modules/@xterm/xterm/lib/xterm.js','/term.css':'node_modules/@xterm/xterm/css/xterm.css'}
 const server=http.createServer(async(req,res)=>{
  res.setHeader('X-Frame-Options','DENY');res.setHeader('Cache-Control','no-store')
  if(req.headers.host!==addr){res.writeHead(403);return res.end()}

@@ -33,6 +33,11 @@ def worker():
     for line in sys.stdin:
         msg = json.loads(line)
         if msg['op'] == 'host':
+            settings = msg.get('settings', {})
+            if settings.get('device') == 'cpu':
+                device = 'cpu'
+            if 'threads' in settings:
+                torch.set_num_threads(settings['threads'])
             raw = bytearray(base64.b64decode(msg['checkpoint']))
             scratch = msg['format'] == 'gguf'
             if scratch:
@@ -42,7 +47,7 @@ def worker():
                 model = LanguageModel()
                 model.load_state_dict(torch.load(io.BytesIO(raw), map_location='cpu', weights_only=True))
             model.to(device).eval()
-            result = {'device': device}
+            result = {'device': device, 'loadSettings': True}
         elif msg['op'] == 'prompt':
             data = '\n'.join(m['content'] for m in msg['messages']).encode()
             result = {'ids': list(data[-(CONTEXT if scratch else 48):])}

@@ -3,6 +3,18 @@ const dir=path.join(require('./common').home,'models')
 const disk=require('./recovery'),pool=require('./pool')
 
 
+function loadSettings(value={},scratch=false){
+ if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Invalid load settings')
+ const fields={device:['auto','cpu'],threads:[1,64],batch:[1,128]}
+ if(!scratch)Object.assign(fields,{context:[1,Number.MAX_SAFE_INTEGER],precision:['auto','float32','float16','bfloat16'],attention:['eager','sdpa'],reserve:[10,75]})
+ for(const [key,v] of Object.entries(value)){
+  const range=Object.hasOwn(fields,key)&&fields[key]
+  if(!range||!(typeof range[0]==='number'?Number.isInteger(v)&&v>=range[0]&&v<=range[1]:range.includes(v)))
+   throw Error('Invalid model load setting: '+key)
+ }
+ return value
+}
+
 function folders(){return new Set([dir,...require('./common').read('export-folders',[])])}
 function entries(folder){try{return fs.readdirSync(folder)}catch{return []}}
 function adapters(){
@@ -94,7 +106,8 @@ module.exports=function chat(nodes,connect,probe,identify=()=>{}){
     s.status='Loading trained model'
     const {id,format}=s.trained
     const bytes=await pool.get(id,'model.'+format)
-    const ready=await workers[0]({op:'host',format,checkpoint:bytes.toString('base64')})
+    const ready=await workers[0]({op:'host',settings:s.settings,format,checkpoint:bytes.toString('base64')})
+    if(Object.keys(s.settings||{}).length&&!ready.loadSettings)throw Error('Update the worker to configure model loading.')
     s.devices=[ready.device]
    }else{
     const info=await require('./placement').place(s,workers,s.names,{allowCPU:a.allowCPU,adapter:!!adapter,revision:adapter?.revision})
@@ -138,7 +151,8 @@ module.exports=function chat(nodes,connect,probe,identify=()=>{}){
   }
   // Rebuild attention caches using the exact tokens already shown to the user.
   const prefix=a.prompt.concat(a.ids)
-  for(let i=0;i<prefix.length&&!s.stop&&!a.finished;i+=32)await pass(prefix.slice(i,i+32))
+  const batch=s.promptBatch||s.settings?.batch||32
+  for(let i=0;i<prefix.length&&!s.stop&&!a.finished;i+=batch)await pass(prefix.slice(i,i+batch))
   while(!s.stop&&!a.finished&&a.ids.length<a.maxTokens&&!packet.done){
    const ids=[...a.ids,packet.token]
    const decoded=await first({op:'detokenize',ids})
@@ -155,7 +169,7 @@ module.exports=function chat(nodes,connect,probe,identify=()=>{}){
  }
  return async function handle(a){
   if(a.op==='chat:adapters')return models()
-  if(a.op==='chat:load'){
+  if(a.op==='chat:load'||a.op==='chat:preview'){
    if(session?.active)throw Error('Unload the current model first')
    if(!Array.isArray(a.pins)||a.pins.length===0||new Set(a.pins).size!==a.pins.length)throw Error('Select one or more distinct computers')
    const selected=a.pins.map(pin=>nodes.find(n=>n.pin===pin))
@@ -167,7 +181,19 @@ module.exports=function chat(nodes,connect,probe,identify=()=>{}){
    const repo=trained?undefined:adapter?.repo||a.repo
    if(!trained&&(typeof repo!=='string'||!/^\w[\w.-]*\/\w[\w.-]*$/.test(repo)||repo.includes('..')||repo.length>160))throw Error('Enter a Hugging Face owner/model ID')
    if(a.localRevision&&(!/^[a-f0-9]{40,64}$/.test(a.localRevision)||model))throw Error('Invalid cached revision')
-   const next={chat:true,trained,localOnly:!!a.localRevision,id:randomUUID(),repo,name:'Chat · '+(model?.title||repo),modelName:model?.title,adapter:adapter?.id,revision:adapter?.revision||a.localRevision,active:true,status:'Connecting',messages:[],tokens:0,pins:a.pins,allowCPU:a.allowCPU===true,excludedPins:nodes.filter(n=>!a.pins.includes(n.pin)).map(n=>n.pin)}
+   if(a.op==='chat:preview'){
+    if(trained)throw Error('Scratch models have fixed placement.')
+    const source=require('./model-store').server(nodes)||selected[0]
+    const meta=await probe(source,{op:'model:describe',repo,revision:adapter?.revision||a.localRevision,localOnly:!!a.localRevision})
+    if(!meta?.layers)throw Error(meta?.error||'Update the model source worker for memory previews.')
+    return {...meta,adapter:!!adapter}
+   }
+   const layout=a.layout
+   if(layout!==undefined&&(trained||!Array.isArray(layout)||layout.length!==selected.length||
+    new Set(layout.map(d=>d?.pin)).size!==selected.length||
+    layout.some(d=>!d||!a.pins.includes(d.pin)||!Number.isSafeInteger(d.count)||d.count<1||typeof d.cpu!=='boolean')))
+    throw Error('Assign at least one layer to each selected worker.')
+   const next={layout,settings:loadSettings(a.settings,!!trained),chat:true,trained,localOnly:!!a.localRevision,id:randomUUID(),repo,name:'Chat · '+(model?.title||repo),modelName:model?.title,adapter:adapter?.id,revision:adapter?.revision||a.localRevision,active:true,status:'Connecting',messages:[],tokens:0,pins:a.pins,allowCPU:a.allowCPU===true,excludedPins:nodes.filter(n=>!a.pins.includes(n.pin)).map(n=>n.pin)}
    if(starting)throw Error('Model is loading')
    starting=true;session=next
    try{await checkpoint(next)}catch(e){if(session===next)session=null;throw e}finally{starting=false}
@@ -205,3 +231,4 @@ module.exports=function chat(nodes,connect,probe,identify=()=>{}){
 
 
 module.exports.restore=restore
+module.exports.loadSettings=loadSettings

@@ -30,10 +30,20 @@ def decode(s, like):
 class Stage:
     def init(self, m):
         self.count = m['count']
-        self.device = 'cuda' if torch.cuda.is_available() else 'cpu'
-        if self.device == 'cpu' and not m['allowCPU']:
+        settings = m.get('settings', {}) if m.get('chat') else {}
+        if 'threads' in settings:
+            torch.set_num_threads(settings['threads'])
+        cpu_only = settings.get('device') == 'cpu'
+        self.device = 'cuda' if not cpu_only and torch.cuda.is_available() else 'cpu'
+        if self.device == 'cpu' and not cpu_only and not m['allowCPU']:
             raise ValueError('CUDA unavailable. Install CUDA PyTorch or enable CPU fallback.')
         self.dtype = torch.float32 if self.device=='cpu' else (torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16)
+        precision = settings.get('precision', 'auto')
+        if self.device == 'cuda' and precision != 'auto':
+            if precision == 'bfloat16' and not torch.cuda.is_bf16_supported():
+                raise ValueError('This GPU does not support BF16. Choose automatic precision.')
+            self.dtype = {'float32':torch.float32,'float16':torch.float16,'bfloat16':torch.bfloat16}[precision]
+        self.attention = settings.get('attention', 'eager')
         repo = m['repo']
         fixture = os.environ.get('RACK_TEST_MODEL') if repo=='rackpilot/tiny-test' else None
         revision = m.get('revision') or ('fixture' if fixture else model_info(repo).sha)
@@ -56,13 +66,15 @@ class Stage:
             # Leave room for JSON and targets under the 16 MB channel limit.
             self.window=min(self.window, 15_000_000*3//(16*self.hidden))
         self.adapter = m.get('adapter', False)
-        self.limit = min(4096, config.max_position_embeddings)
+        self.batch = settings.get('batch',32)
+        self.limit = min(settings.get('context',4096), config.max_position_embeddings)
         return dict(revision=revision,device=torch.cuda.get_device_name() if self.device=='cuda' else 'CPU',
+                    loadSettings=True,contextLimit=self.limit,maxBatch=max(1,15_000_000*3//(16*self.hidden)),
                     numLayers=n,architecture=config.model_type,placement=1,chatTraining=True)
 
     def prepare(self):
         self.model = AutoModelForCausalLM.from_pretrained(self.source, **self.opts, use_safetensors=True,
-                    dtype=self.dtype, device_map={'':'cpu'}, attn_implementation='eager')
+                    dtype=self.dtype, device_map={'':'cpu'}, attn_implementation=self.attention)
         self.model.requires_grad_(False)
         return {'ready':True}
 
@@ -82,13 +94,15 @@ class Stage:
         if self.chat:
             runtime = 2*self.limit*kv*width + (4*adapter_params if self.adapter else 0)
             logits = cfg.vocab_size*8
+            # Eager attention materializes scores and FP32 softmax for one batch.
+            workspace = min(self.limit, self.batch)*self.limit*cfg.num_attention_heads*12
         else:
             # FP32 LoRA weights, gradients, Adam moments and optimizer workspace.
             runtime = 24*adapter_params + self.window*4*(12*self.hidden+5*cfg.intermediate_size)
             runtime += self.window**2*cfg.num_attention_heads*8
             logits = self.window*cfg.vocab_size*12
         free = torch.cuda.mem_get_info()[0] if self.device=='cuda' else None
-        return dict(free=free,layerBytes=weights+runtime,firstBytes=size(core.embed_tokens),
+        return dict(free=free,workspace=workspace if self.chat else 0,layerBytes=weights+runtime,firstBytes=size(core.embed_tokens),
                     lastBytes=size(core.norm)+size(self.model.lm_head)+logits)
 
     def load(self,m):

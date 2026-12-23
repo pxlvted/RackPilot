@@ -208,6 +208,30 @@ def serve():
 def main():
     op=sys.argv[1]
     if op=='serve': serve()
+    elif op=='describe':
+        repo,rev,mode=sys.argv[2:5]
+        if not valid(repo) or not re.fullmatch('main|[a-f0-9]{40,64}|fixture',rev):
+            raise ValueError('Invalid model or revision')
+        if repo=='rackpilot/tiny-test' and os.getenv('RACK_TEST_MODEL'):
+            path=Path(os.environ['RACK_TEST_MODEL'])/'config.json'
+        else:
+            from huggingface_hub import hf_hub_download
+            path=Path(hf_hub_download(repo,'config.json',revision=rev,cache_dir=str(ROOT),local_files_only=mode=='local'))
+            if not path.resolve().is_relative_to(ROOT):
+                raise ValueError('Invalid config location')
+        if path.stat().st_size>2**20:
+            raise ValueError('Model config too large')
+        cfg=json.loads(path.read_text(encoding='utf8'))
+        if cfg.get('model_type') not in SUPPORTED or cfg.get('quantization_config'):
+            raise ValueError('Choose a supported unquantized model')
+        heads=cfg['num_attention_heads']
+        hidden=cfg['hidden_size']
+        dims=dict(layers=cfg['num_hidden_layers'],context=cfg['max_position_embeddings'],hidden=hidden,
+                  heads=heads,kv=cfg.get('num_key_value_heads') or heads,dim=cfg.get('head_dim') or hidden//heads,
+                  vocab=cfg['vocab_size'],width=cfg['intermediate_size'])
+        if not all(type(v)==int and v>0 for v in dims.values()):
+            raise ValueError('Invalid model dimensions')
+        print(json.dumps(dict(**dims,tied=bool(cfg.get('tie_word_embeddings')))))
     elif op=='list':
         rows=[inspect(p) for p in ROOT.glob('models--*')]
         print(json.dumps([r for r in rows if r]))

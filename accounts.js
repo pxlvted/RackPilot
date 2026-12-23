@@ -6,7 +6,7 @@ const groups={
  hostssh:['Host SSH (full access as the linked login)','host:exec','host:credential','host:targets'],
  train:['View, start and cancel training','progress','train','cancel','hub'],
  chat:['Read and use shared chat','chat:state','chat:send','chat:stop','chat:clear'],
- host:['Load and unload chat models','chat:load','chat:unload','chat:adapters','hub'],
+ host:['Load and unload chat models','chat:load','chat:preview','chat:unload','chat:adapters','hub'],
  models:['Browse model libraries','models:list','models:settings'],
  manage:['Download, delete and configure models','models:download','models:delete','models:configure','hub'],
  storage:['Configure storage and attach drives','storage','drives:scan','drives:share'],

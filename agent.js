@@ -129,6 +129,7 @@ new Server({hostKeys:[host.private]},client=>{
  try{
   const a=JSON.parse(info.command)
   if(readers&&['models:delete','models:download','storage','update'].includes(a.op))throw Error('Model transfer in progress')
+  if(a.op==='model:describe')return stream.end(JSON.stringify(await require('./model-library')(a,await jobEnv())))
   if(a.op==='model:source')return source(stream,a.resume?undefined:await jobEnv(),a)
   if(['models:list','models:delete','models:download'].includes(a.op)){
    const env=await jobEnv()

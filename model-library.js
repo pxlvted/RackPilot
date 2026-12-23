@@ -22,6 +22,7 @@ function invoke(env,args,progress){
  })
 }
 async function library(a,env,job){
+ if(a.op==='model:describe')return invoke(env,['describe',a.repo,a.revision||'main',a.localOnly?'local':'online'])
  if(a.op==='models:list'){
   const rows=await invoke(env,['list'])
   if(!Array.isArray(rows))throw Error('Unable to read model cache')

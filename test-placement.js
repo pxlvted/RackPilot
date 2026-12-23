@@ -52,4 +52,40 @@ async function mock(chat){
   assert.equal(loads[i].text,i===0?'training corpus':undefined)
  }
 }
-Promise.all([mock(true),mock(false)]).then(()=>console.log('Mixed-device placement and stage routing passed'))
+async function configured(){
+ const settings={context:8192,batch:96,reserve:25,precision:'float16',attention:'sdpa',threads:3}
+ const run={chat:true,settings}
+ const workers=[64,80].map(maxBatch=>async m=>{
+  if(m.op==='init'){
+   assert.deepEqual(m.settings,settings)
+   return {placement:1,numLayers:6,revision:'abc',loadSettings:true,contextLimit:4096,maxBatch}
+  }
+  if(m.op==='memory')return {...gpu(8,0),workspace:G/4}
+ })
+ const stages=await place(run,workers,['one','two'])
+ assert.equal(run.promptBatch,64)
+ assert.equal(run.contextLimit,4096)
+ for(const stage of stages)assert.equal(stage.reserve,2*G)
+ assert.equal(stages.reduce((n,s)=>n+s.estimated,0),6*G)
+ await assert.rejects(place(run,[async()=>({placement:1,numLayers:6,revision:'abc'})],['old']),/Update/)
+}
+async function manualPlacement(){
+ const layout=[{pin:'b',count:2,cpu:false},{pin:'a',count:4,cpu:true}]
+ const run={chat:true,layout,pins:['a','b']}
+ const worker=pin=>async m=>{
+  if(m.op==='init'){
+   assert.equal(m.settings.device,pin==='a'&&run.manualActive?'cpu':undefined)
+   return {placement:1,numLayers:6,revision:'abc',loadSettings:true}
+  }
+  if(m.op==='memory')return {...gpu(12,0),free:pin==='a'?null:12*G}
+ }
+ for(const pins of [['a','b'],['b','a'],['b']]){
+  run.pins=pins
+  const stages=await place(run,pins.map(worker),pins)
+  assert.equal(run.manualActive,pins.length===2)
+  assert.deepEqual(stages.map(s=>[s.name,...s.layers]),pins.length===2?[['b',0,2],['a',2,6]]:[['b',0,6]])
+ }
+ assert.throws(()=>plan([gpu(5,0)],8,true,10,[7]),/exactly/)
+ assert.throws(()=>plan([gpu(5,0)],8,true,10,[8]),/fewer layers/)
+}
+Promise.all([mock(true),mock(false),configured(),manualPlacement()]).then(()=>console.log('Mixed-device placement and stage routing passed'))
