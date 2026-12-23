@@ -53,6 +53,7 @@ function plan(devices,n,chat){
 
 async function place(run,workers,names,options={}){
  const cfg={op:'init',localOnly:!!run.localOnly,repo:run.repo,count:workers.length,chat:!!run.chat,adapter:!!options.adapter,allowCPU:options.allowCPU===true}
+ cfg.chatTraining=!!run.chatTraining
  run.status='Checking model'
  const first=await workers[0]({...cfg,rank:0,revision:run.revision||options.revision,text:'agent compatibility check'})
  if(first.placement!==1)throw Error('Update join-cluster.js on all selected workers for automatic placement.')
@@ -61,6 +62,7 @@ async function place(run,workers,names,options={}){
  const info=[first,...await Promise.all(workers.slice(1).map((w,i)=>w({...cfg,rank:i+1,revision:first.revision})))]
  if(info.some(d=>d.placement!==1||d.numLayers!==first.numLayers||d.revision!==first.revision))
   throw Error('Incompatible agents or model versions. Update join-cluster.js on every selected worker.')
+ if(run.chatTraining&&info.some(d=>!d.chatTraining))throw Error('Update all selected workers for chat training.')
  run.status='Loading checkpoint into system RAM'
  await Promise.all(workers.map(w=>w({op:'prepare'})))
  run.status='Measuring free GPU memory'

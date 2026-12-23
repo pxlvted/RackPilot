@@ -87,9 +87,9 @@ $('train').onclick=()=>{
  const pins=[...selected],names=pins.map(pin=>(demo?samples:real).find(n=>n.pin===pin).name)
  modal('Train one model','<p>'+names.map(esc).join(' + ')+'</p><p>'+(demo?'Preview only. No model or file will be created.':'Requires PyTorch on every node. Each worker receives a different part of your text. Keep the controller running.')+'</p><label>Model name<input id="modelName" required maxlength="80" value="Cluster language model"></label><label>Training text<textarea id="corpus" required></textarea></label><label>Or import a UTF-8 text file (up to 3 MB)<input id="upload" type="file" accept=".txt,text/plain"></label><label>Training steps<input type="number" id="steps" min="1" max="500000" required value="100"></label>',demo?'Preview run':pins.length===1?'Start training':'Start shared training',async()=>{
  const text=$('corpus').value,steps=Number($('steps').value),name=$('modelName').value
- if(new TextEncoder().encode(text).length<49*pins.length)throw Error('Add at least 49 bytes of text per computer')
- const hf=$('method').value==='hf'
- const options=hf?{repo:$('repo').value.trim(),allowCPU:$('allowCPU').checked}:{}
+ const chatTraining=$('method').value==='chat',hf=chatTraining||$('method').value==='hf'
+ if(!chatTraining&&new TextEncoder().encode(text).length<49*pins.length)throw Error('Add at least 49 bytes of text per computer')
+ const options=hf?{chatTraining,repo:$('repo').value.trim(),allowCPU:$('allowCPU').checked}:{}
  if(hf&&!demo&&real.some(n=>pins.includes(n.pin)&&!n.hfPipeline))throw Error('Update join-cluster.js on every selected computer first.')
  if(hf&&!options.repo.includes('/'))throw Error('Select a repository or paste an owner/model ID')
  if(demo)preview={id:'demo',name,names,steps,step:steps,status:'Demo preview · simulated'}
@@ -102,7 +102,7 @@ $('train').onclick=()=>{
  $('upload').onchange=async e=>{
  const f=e.target.files[0];if(!f)return
  if(f.size>3000000){$('error').textContent='Choose a smaller file';$('corpus').value='';return}
- $('corpus').value=await f.text();$('error').textContent=''
+ $('corpus').value=await f.text();$('corpus').dispatchEvent(new Event('input'));$('error').textContent=''
  }
 }
 async function progress(){
@@ -124,10 +124,42 @@ function setupHub(pins){
  <p id="hubStatus"></p><p>Unquantized Llama, Mistral, Qwen2 and Qwen3 text models with safetensors. Each worker downloads the base weights. Check model terms and available RAM first.</p>
  <label class="pick"><input type="checkbox" id="allowCPU">Allow CPU workers when CUDA is unavailable</label>
  </div>`)
+ $('method').add(new Option('Chat assistant · teach replies with LoRA','chat'),0)
+ $('method').value='small'
+ const corpus=$('corpus'),drafts={},base='Qwen/Qwen2.5-1.5B-Instruct'
+ let previous='small'
+ corpus.insertAdjacentHTML('afterend','<small id="replyCount" hidden></small>')
+ corpus.oninput=()=>{
+  if($('method').value!=='chat')return
+  let replies=0
+  for(const line of corpus.value.split('\n')){
+   if(/^Assistant:/i.test(line))replies++
+   if(line.trimStart().startsWith('{')){
+    try{replies+=JSON.parse(line).messages.filter(m=>m.role==='assistant').length}catch{}
+   }
+  }
+  $('replyCount').textContent=replies+' replies · One step per reply. Start with one pass.'
+  $('steps').value=replies||1
+ }
  $('method').onchange=()=>{
-  const hf=$('method').value==='hf'
+  const mode=$('method').value,chat=mode==='chat',hf=mode!=='small'
+  drafts[previous]={text:corpus.value,steps:$('steps').value,repo:$('repo').value,name:$('modelName').value}
+  const draft=drafts[mode]
+  previous=mode
+  corpus.value=draft?.text??(chat?'':drafts.small.text)
+  $('steps').value=draft?.steps??100
+  $('repo').value=draft?.repo??(chat?base:'Qwen/Qwen2.5-0.5B')
+  $('upload').value=''
+  $('upload').accept=chat?'.txt,.jsonl,text/plain':'.txt,text/plain'
+  $('replyCount').hidden=!chat
+  corpus.placeholder=chat?'User: How do I pause a print?\nAssistant: Open the printer menu and choose Pause.':''
+  if(chat){corpus.oninput();if(draft)$('steps').value=draft.steps}
   $('hfOptions').hidden=!hf
-  $('modelName').value=hf?'LoRA fine-tune':'Cluster language model'
+  $('modelName').value=draft?.name??(chat?'My chat assistant':hf?'LoRA fine-tune':'Cluster language model')
+  if(chat){
+   explain.textContent=(demo?'Preview only. ':'')+'Use an Instruct model. Paste User: and Assistant: pairs on separate lines or import JSONL with a messages array. Keep each conversation within 512 tokens. Only replies are scored. After training, open Chat → Installed models.'
+   return
+  }
   explain.textContent=hf&&!demo?'Requires PyTorch, Transformers and Accelerate on each node. Saves the LoRA adapter on each participating worker.':original
  }
  $('lookup').onclick=async()=>{

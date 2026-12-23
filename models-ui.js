@@ -104,8 +104,8 @@ async function renderModelInventory(nodes,force=false){
     })
    function showMode(){
     $('cardMode').textContent=parent?'Continue from the installed weights. The current version stays available until training succeeds.':chosenBase()
-     ?server?'Fine-tune with LoRA and export F16, Q4_K_M and Q8_0 GGUF files on '+server.name+'.':'Select model storage in Models to fine-tune a base model.'
-     :'Train a small Transformer from scratch and export a 4-bit GGUF (Q4_0). Run it in Chat on one updated worker or use llama.cpp.'
+     ?server?'Train on assistant replies with LoRA. Choose an Instruct base for chat. Export F16, Q4_K_M and Q8_0 GGUF files on '+server.name+'.':'Select model storage in Models to fine-tune a base model.'
+     :'For a capable chat model, enter an Instruct base such as Qwen/Qwen2.5-1.5B-Instruct. Leaving this blank trains a tiny experimental Transformer from scratch (Q4_0).'
    }
    if(!fixed)$('cardBase').oninput=showMode
    showMode()

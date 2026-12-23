@@ -214,7 +214,7 @@ module.exports=function modelCards(nodes,connect,api,forget=()=>{}){
     const {text,steps}=examples
     c.status='Starting training'
     record(c,c.status+' - '+steps+' steps')
-    const run=await api({op:'train',parent:parent?.id,repo:repo||undefined,pins:a.pins,steps,scratch:repo||parent?.format==='pt'?undefined:'q4',allowCPU:a.allowCPU,name:c.name,text})
+    const run=await api({op:'train',chatTraining:!!repo,parent:parent?.id,repo:repo||undefined,pins:a.pins,steps,scratch:repo||parent?.format==='pt'?undefined:'q4',allowCPU:a.allowCPU,name:c.name,text})
     if(c.run)c.attempts=[...(c.attempts||[]),c.run]
     Object.assign(c,{active:true,pin:repo?store?.pin:undefined,run:run.id,base:repo,scratch:repo?false:parent?.format==='pt'?true:'q4',steps,status:'Training',retry:false})
     persist()

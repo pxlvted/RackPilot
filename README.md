@@ -237,6 +237,20 @@ Recovery needs at least one reachable worker with each required file. A single s
 
 Enter an optional **Server name** when linking a worker. To change it later, open **Cluster ? Details ? Rename server**. Leave the field blank to restore the recorded hostname. Renaming works offline and changes only the shared Rackpilot display name. The system hostname, SSH address and model storage selection stay unchanged.
 
+## Teach a chat assistant
+
+Update the controller and workers first. In **Cluster**, select idle workers and choose **Train model** or **Train together** → **Chat assistant**. Start with an instruction-tuned base that fits your hardware. The suggested Qwen/Qwen2.5-1.5B-Instruct is a compact starting point. Use a larger supported Instruct model if resources permit. Each worker needs RAM for the full base. This path uses your examples directly without calling an example-generation provider.
+
+Paste independent pairs with `User:` and `Assistant:` on separate lines, or import UTF-8 JSONL with one conversation per line, up to 3 MB. Include an optional system message followed by alternating user and assistant turns (up to 16 pairs). For example
+
+```jsonl
+{"messages":[{"role":"user","content":"Can I change my pickup time?"},{"role":"assistant","content":"Yes. Which day did you book?"},{"role":"user","content":"Friday."},{"role":"assistant","content":"Open Friday’s booking, choose Change time, then select an available slot."}]}
+```
+
+Each step trains one reply including its end token. Earlier turns provide context using the same prompt formatting as hosted chat. Keep the formatted conversation within 512 tokens (less for smaller contexts or very wide distributed models). Oversized examples stop the run. Each pass shuffles all replies. Start with one pass and compare **Chat → Installed models** against the original base on questions you kept out of training. Check accuracy, follow-up questions and cases where the assistant should admit uncertainty. Add reviewed examples for recurring mistakes. Repeating a small dataset can cause memorization.
+
+**Models → Generate & train** also uses reply-only training when a base is selected. Generated examples can contain mistakes. Prefer curated conversations for factual work.
+
 ## Model cards and GGUF exports
 
 Open **Models** in live mode. **Storage** selects the paired worker that holds base models and LoRA exports. **Download model** takes a Hugging Face owner/model ID. Workers borrow the pinned base as needed. The page lists this library and saved cards. It does not scan or migrate other caches.

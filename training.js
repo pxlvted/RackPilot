@@ -161,9 +161,12 @@ function training(nodes,connect,probe,register=()=>{}){
   if(selected.includes(undefined))throw Error('Unknown node')
   if(!Number.isInteger(a.steps)||a.steps<1||a.steps>500000)throw Error('Use 1–500,000 steps')
   if(a.repo!==undefined&&(!/^[a-zA-Z0-9][\w.-]*\/[a-zA-Z0-9][\w.-]*$/.test(a.repo)||a.repo.length>160||a.repo.includes('..')))throw Error('Use a Hugging Face owner/model ID')
-  const data=Buffer.from(a.text||'')
-  if(data.length<selected.length*49)throw Error('Provide at least 49 bytes of text per node')
+  const chatTraining=a.chatTraining===true
+  if(chatTraining&&!a.repo)throw Error('Choose an instruction-tuned Hugging Face model for chat training')
+  const data=Buffer.from(chatTraining?require('./chat-corpus')(a.text):a.text||'')
+  if(!chatTraining&&data.length<selected.length*49)throw Error('Provide at least 49 bytes of text per node')
   const next={id:randomUUID(),repo:a.repo,scratch:!a.repo&&a.scratch==='q4'?'q4':undefined,allowCPU:a.allowCPU===true,active:true,name:String(a.name||a.repo||'Shared model').slice(0,80),pins:a.pins,names:selected.map(n=>n.name),status:'Connecting',step:0,steps:a.steps,excludedPins:nodes.filter(n=>!a.pins.includes(n.pin)).map(n=>n.pin)}
+  if(chatTraining)next.chatTraining=true
   logStep(next,'Connecting to '+selected.length+' worker(s)')
   if(a.parent){
    const file=next.repo?'adapter_config.json':next.scratch?'model.gguf':'model.pt'

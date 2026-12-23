@@ -50,10 +50,15 @@ class Stage:
             raise ValueError('Fewer decoder layers than workers')
         self.hidden = config.hidden_size
         self.chat = m.get('chat', False)
+        self.sft = m.get('chatTraining', False)
+        self.window = min(512, config.max_position_embeddings) if self.sft else 64
+        if self.sft and self.count>1:
+            # Leave room for JSON and targets under the 16 MB channel limit.
+            self.window=min(self.window, 15_000_000*3//(16*self.hidden))
         self.adapter = m.get('adapter', False)
         self.limit = min(4096, config.max_position_embeddings)
         return dict(revision=revision,device=torch.cuda.get_device_name() if self.device=='cuda' else 'CPU',
-                    numLayers=n,architecture=config.model_type,placement=1)
+                    numLayers=n,architecture=config.model_type,placement=1,chatTraining=True)
 
     def prepare(self):
         self.model = AutoModelForCausalLM.from_pretrained(self.source, **self.opts, use_safetensors=True,
@@ -79,9 +84,9 @@ class Stage:
             logits = cfg.vocab_size*8
         else:
             # FP32 LoRA weights, gradients, Adam moments and optimizer workspace.
-            runtime = 24*adapter_params + 64*4*(12*self.hidden+5*cfg.intermediate_size)
-            runtime += 64*64*cfg.num_attention_heads*8
-            logits = 64*cfg.vocab_size*12
+            runtime = 24*adapter_params + self.window*4*(12*self.hidden+5*cfg.intermediate_size)
+            runtime += self.window**2*cfg.num_attention_heads*8
+            logits = self.window*cfg.vocab_size*12
         free = torch.cuda.mem_get_info()[0] if self.device=='cuda' else None
         return dict(free=free,layerBytes=weights+runtime,firstBytes=size(core.embed_tokens),
                     lastBytes=size(core.norm)+size(self.model.lm_head)+logits)
@@ -97,9 +102,13 @@ class Stage:
         if self.rank==0:
             tok=AutoTokenizer.from_pretrained(self.source, **self.opts)
             self.tok = tok
-            self.tokens=tok.encode(m.get('text',''),add_special_tokens=False)
-            if not self.chat and len(self.tokens)<3:
-                raise ValueError('Supply at least three tokens of training text')
+            if self.sft:
+                self.examples=list(self.conversations(m['text'],model.generation_config.eos_token_id))
+                self.epoch=None
+            elif not self.chat:
+                self.tokens=tok.encode(m.get('text',''),add_special_tokens=False)
+                if len(self.tokens)<3:
+                    raise ValueError('Supply at least three tokens of training text')
         if self.device=='cuda' and torch.cuda.mem_get_info()[0] < m['required']:
             raise ValueError('Free VRAM dropped during placement. Free GPU memory and retry.')
         ends = model.generation_config.eos_token_id
@@ -146,8 +155,37 @@ class Stage:
             p.copy_(decode(m['weights'][k],p))
         return {}
 
-    def prompt(self,m):
-        turns=m['messages']
+    def conversations(self, text, ends):
+        end=self.tok.eos_token_id
+        if end is None:
+            end=ends[0] if isinstance(ends,list) and ends else ends
+        if not isinstance(end,int):
+            raise ValueError('Chat training requires an end token')
+        for number,line in enumerate(text.split('\n'),1):
+            turns=json.loads(line)
+            for i,turn in enumerate(turns):
+                if turn['role']!='assistant':
+                    continue
+                prefix=self.prompt_ids(turns[:i])
+                answer=self.tok.encode(turn['content'],add_special_tokens=False)
+                if not prefix or not answer:
+                    raise ValueError(f'Empty prompt or reply in conversation {number}')
+                if answer[-1]!=end:
+                    answer.append(end)
+                if len(prefix)+len(answer)-1>self.window:
+                    raise ValueError(f'Shorten conversation {number} to {self.window} tokens including chat formatting')
+                yield prefix+answer,len(prefix)
+
+    def example(self,sample):
+        job,step=sample.rsplit('-',1)
+        epoch,index=divmod(int(step),len(self.examples))
+        if self.epoch!=(job,epoch):
+            self.order=list(range(len(self.examples)))
+            random.Random(f'{job}-{epoch}').shuffle(self.order)
+            self.epoch=(job,epoch)
+        return self.examples[self.order[index]]
+
+    def prompt_ids(self,turns):
         if self.tok.chat_template:
             text=self.tok.apply_chat_template(turns, tokenize=False, add_generation_prompt=True,
                                                enable_thinking=False)
@@ -155,6 +193,10 @@ class Stage:
         else:
             text=''.join(t['role'].capitalize()+': '+t['content']+'\n' for t in turns)
             ids=self.tok.encode(text+'Assistant:')
+        return ids
+
+    def prompt(self,m):
+        ids=self.prompt_ids(m['messages'])
         if not ids or len(ids)+m['maxTokens']>self.limit:
             return {'problem':f'Context limit is {self.limit} tokens. Shorten your message or start a new chat.'}
         return {'ids':ids}
@@ -187,10 +229,16 @@ class Stage:
     def forward(self,m):
         self.opt.zero_grad(set_to_none=True)
         if not self.rank:
-            length=min(65,len(self.tokens))
-            offset=random.Random(m['sample']).randint(0,len(self.tokens)-length)
-            ids=self.tokens[offset:offset+length]
+            if self.sft:
+                ids,start=self.example(m['sample'])
+            else:
+                length=min(65,len(self.tokens))
+                offset=random.Random(m['sample']).randint(0,len(self.tokens)-length)
+                ids=self.tokens[offset:offset+length]
             x=self.core.embed_tokens(torch.tensor([ids[:-1]],device=self.device))
+            # Downstream stages only use ids for sequence length and shifted targets.
+            if self.sft:
+                ids=[-100]*start+ids[start:]
         else:
             ids=m['ids']
             shape=torch.empty((1,len(ids)-1,self.hidden),device=self.device,dtype=self.dtype)

@@ -43,6 +43,7 @@ async function test(){
   if(a.op==='progress')return run
   if(a.op==='chat:state')return hosted
   assert.equal(a.op,'train')
+  assert.equal(a.chatTraining,!!a.repo)
   assert.match(a.text,/^User: Hello/)
   assert.equal(a.scratch,a.repo?undefined:'q4')
   return run={id:randomUUID(),parent:a.parent,repo:a.repo,steps:a.steps,status:'Completed',active:false}
