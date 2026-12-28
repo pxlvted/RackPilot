@@ -1,0 +1,63 @@
+#sync,#snapshot,#thresholds{padding:0;width:37px;height:37px;justify-content:center}
+#sync:disabled svg{animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+#stats .stat,#monitor>div{background:linear-gradient(125deg,#191c28,#141722);border:1px solid var(--line);box-shadow:0 3px 9px #0001,inset 0 1px #ffffff03;border-radius:15px}
+#stats .stat{padding:15px 18px;--tint:#47d7bf}
+#stats .stat:nth-child(2){--tint:#64b3ff}
+#stats .stat:nth-child(3){--tint:#a297ff}
+#stats .stat:nth-child(4){--tint:#f3b371}
+#stats .stat .row{color:#bec4d6;gap:8px;font-weight:500}
+#stats .stat .row svg{color:var(--tint)}
+#stats .stat b{margin-top:10px;font-weight:600}
+#stats .stat .spark{color:var(--tint);height:25px;bottom:17px;opacity:.87}
+#monitor{display:grid;grid-template-columns:minmax(0,1.95fr) minmax(280px,1fr);gap:15px;margin-top:15px}
+#monitor>div{padding:16px 20px;min-width:0}
+.panelHead,#legend,.axis{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.panelHead h2{font-size:16px;font-weight:600;letter-spacing:-.25px}
+#scope,#thresholds{height:30px;font-size:12px;padding:0 8px;max-width:45%}
+#thresholds{background:none;border:0;color:#adb3cb;width:30px}
+#thresholds:hover{background:var(--raised)}
+#legend{margin:12px 0 18px;justify-content:flex-start;gap:16px;color:#d3d6e6;font-size:12px}
+#legend span:before{content:"";display:inline-block;width:8px;height:8px;border-radius:3px;background:#9890ff;margin-right:6px}
+#legend span:nth-child(2):before{background:#47d7bf}
+#legend span:nth-child(3):before{background:#64b3ff}
+#sampleTime{margin-left:auto;color:var(--muted)}
+#plot{position:relative;margin:0 6px 26px 42px;height:110px;cursor:crosshair;isolation:isolate}
+#plot svg{position:absolute;width:100%;height:100%;inset:0;overflow:visible;pointer-events:none;fill:none}
+#plot path{stroke-width:2;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}
+.guide,.axis,.cursor{position:absolute;font-size:11px;color:#939bb2}
+.guide{width:100%;border-top:1px dashed #303445}
+.guide span{position:absolute;right:calc(100% + 10px);transform:translateY(-55%)}
+.axis{inset:calc(100% + 10px) 0 auto}
+.cursor{height:100%;border-left:1px solid #676d8d70}
+.cursor i{position:absolute;left:-1px;transform:translate(-50%,-50%);width:8px;height:8px;border-radius:50%;box-shadow:0 0 0 2px #181b26}
+#plot small{position:absolute;top:44%;left:50%;transform:translateX(-50%);background:var(--card);white-space:nowrap;color:var(--muted)}
+#count{font-size:12px;padding:2px 7px;border-radius:7px;color:#ffc582;background:#392d26;margin-left:4px}
+#incidents{margin-top:10px;max-height:180px;overflow:auto}
+#incidents button{padding:13px 0;width:100%;text-align:left;background:none;border:0;border-radius:0;gap:12px;justify-content:start}
+#incidents button+button{border-top:1px solid var(--line)}
+#incidents button:hover{color:#b4abff}
+#incidents button>span,.serverIcon{display:grid;place-items:center;width:36px;height:36px;border-radius:11px;flex:none;background:#392d23;color:#ffba73}
+#incidents .down>span{background:#3c232f;color:#ff879b}
+#incidents small{display:block;letter-spacing:0;text-transform:none;color:var(--muted);font:12px "Segoe UI",sans-serif;margin-top:4px}
+#incidents b{font-size:14px;overflow-wrap:anywhere;white-space:normal}
+#incidents button>svg{margin-left:auto;color:#868fa9}
+#incidents p{display:flex;align-items:center;justify-content:center;gap:9px;min-height:115px}
+#incidents p svg{color:#47d7bf}
+
+#monitor>div{padding:14px 18px}
+#plot{height:95px}
+#incidents{max-height:162px}
+#incidents button{padding:10px 0}
+#monitor .panelHead h2{font-size:15px}
+.ov-tabs,.ov-meter,.ov-box,.ov-volumes>div,#workerUpdates{background:var(--soft)}
+.ov-tabs button[aria-pressed=true]{background:#2c2946}
+@media(max-width:900px){#monitor{grid-template-columns:1fr}#incidents p{min-height:0}}
+@media(max-width:760px){
+ #monitor{gap:10px;margin-top:10px}
+ #monitor>div{padding:12px}
+ #sampleTime{display:none}
+ #legend{font-size:11px;gap:10px;flex-wrap:wrap}
+ #plot{margin-left:35px}
+ .axis{font-size:10px}
+}

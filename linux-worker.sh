@@ -21,7 +21,7 @@ admin(){
 echo "Preparing Rackpilot for $PRETTY_NAME ($target)"
 if [ "$mode" = alpine ]; then
  [ -d /run/openrc ] && command -v supervise-daemon >/dev/null || { echo 'Boot with OpenRC to install the native worker.' >&2; exit 1; }
- admin apk add --no-cache 'nodejs>=24' npm python3 ca-certificates
+ admin apk add --no-cache 'nodejs>=24' npm ca-certificates
  /usr/bin/node -e 'if(Number(process.versions.node.split(".")[0])<24)process.exit(1)'
 else
  [ -d /run/systemd/system ] || { echo 'Boot with systemd to install the native worker.' >&2; exit 1; }
@@ -71,16 +71,6 @@ else
   fi
  fi
  if [ -n "$legacy" ]; then
-  asworker sh -s <<'CHECK_AI'
-set -eu
-cd "$HOME/.rackpilot"
-python=/usr/bin/python3
-if [ -e native-ai/bin/python ]; then python=./native-ai/bin/python; fi
-"$python" -c 'import torch,numpy,accelerate,sentencepiece,safetensors; from transformers import AutoTokenizer,LlamaForCausalLM' || {
- echo 'Prepare native Alpine AI dependencies in ~/.rackpilot/native-ai before migrating. Existing container unchanged.' >&2
- exit 1
-}
-CHECK_AI
   admin docker update --restart=no rackpilot-worker
   admin docker stop rackpilot-worker
  fi
@@ -109,11 +99,11 @@ rm -f node.tar.gz
 ln -sfn "$archive/bin/node" node
 export PATH="$PWD:$PATH"
 node "$archive/lib/node_modules/npm/bin/npm-cli.js" ci --omit=dev --omit=optional --ignore-scripts --no-fund --no-audit
-node setup-ai.cjs
+node setup-agent.cjs
 NATIVE
  admin tee /etc/systemd/system/rackpilot-worker.service >/dev/null <<UNIT
 [Unit]
-Description=Rackpilot AI worker
+Description=Rackpilot server agent
 After=network-online.target
 Wants=network-online.target
 [Service]
@@ -136,18 +126,17 @@ set -eu
 umask 077
 cd "$HOME/.rackpilot"
 npm ci --omit=dev --omit=optional --ignore-scripts --no-audit --no-fund
-/usr/bin/node setup-ai.cjs --alpine
+/usr/bin/node setup-agent.cjs --alpine
 ALPINE
  admin tee "$service" >/dev/null <<OPENRC
 #!/sbin/openrc-run
-description="Rackpilot AI worker"
+description="Rackpilot server agent"
 supervisor=supervise-daemon
 command=/usr/bin/node
 command_user="$user"
 directory="$root"
 command_args="$root/start-agent.cjs"
 export HOME="$home"
-export HF_HOME="$root/.cache/huggingface"
 respawn_delay=10
 respawn_max=0
 umask 077

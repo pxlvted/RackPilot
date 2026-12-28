@@ -4,17 +4,12 @@ const groups={
  logs:['Read job logs','logs'],
  jobs:['Run and stop jobs (arbitrary commands)','start','stop'],
  hostssh:['Host SSH (full access as the linked login)','host:exec','host:credential','host:targets'],
- train:['View, start and cancel training','progress','train','cancel','hub'],
- chat:['Read and use shared chat','chat:state','chat:send','chat:stop','chat:clear'],
- host:['Load and unload chat models','chat:load','chat:preview','chat:unload','chat:adapters','hub'],
- models:['Browse model libraries','models:list','models:settings'],
- manage:['Download, delete and configure models','models:download','models:delete','models:configure','hub'],
  storage:['Configure storage and attach drives','storage','drives:scan','drives:share'],
  nodes:['Add, rename, provision and remove workers','remove','setup:inspect','setup:start','setup:status'],
  updates:['Update and restart workers','updates:start','updates:status','updates:restart']
 }
 const labels=Object.fromEntries(Object.entries(groups).map(([k,v])=>[k,v[0]]))
-const dependencies={jobs:'logs',host:'chat',manage:'models'}
+const dependencies={jobs:'logs'}
 const file='accounts.json'
 let users=read(file,[])
 const sessions=new Map(),ttl=12*3600000
@@ -38,7 +33,7 @@ const cookie='rackpilot_'+Number(process.env.PORT||3080)
 function setCookie(res,id){
  res.setHeader('Set-Cookie',cookie+'='+id+'; Path=/; HttpOnly; SameSite=Strict; Max-Age='+(id?ttl/1000:0))
 }
-function profile({name,admin,rights,disabled}){return {name,admin,rights,disabled}}
+function profile({name,admin,rights,disabled}){return {name,admin,rights:rights.filter(k=>Object.hasOwn(groups,k)),disabled}}
 function can(s,key){return s.user.admin||s.user.rights.includes(key)}
 function edit(a,admin=false){
  const {name,password}=a
@@ -88,22 +83,11 @@ function dispatch(req,res,a,api){
  }
  if(op==='auth:logout'){revoke(s.id);setCookie(res,'');return {}}
  if(op==='auth:me')return {...profile(s.user),labels,dependencies}
- const modelInspection=op==='hub:inspect'&&['train','host','manage'].some(k=>can(s,k))
- const datasetRead=can(s,'train')&&['datasets:search','datasets:splits','datasets:rows','datasets:columns'].includes(op)
- if(modelInspection||datasetRead||['assistant:settings','assistant:save','assistant:ask','assistant:threads','assistant:store','assistant:delete'].includes(op)){
-  const operations=['list','inventory',...Object.keys(groups).filter(k=>can(s,k)).flatMap(k=>groups[k].slice(1))]
-  if(can(s,'train'))operations.push('datasets:search','datasets:splits','datasets:rows')
-  if(can(s,'hostssh'))operations.push('terminal')
-  if(s.user.admin)operations.push('accounts:list','accounts:create','accounts:edit')
-  return require('./assistant')(s.user,a,[...new Set(operations)].filter(op=>op!=='host:credential'))
- }
  if(s.user.admin){
   if(op==='accounts:list')return users.map(profile)
   if(op==='accounts:create'||op==='accounts:edit')return profile(edit(a))
  }
  if(op==='nodes:rename'&&can(s,'nodes'))return api(a)
- if(op==='cards:list'&&can(s,'models')||['cards:save','cards:delete'].includes(op)&&can(s,'manage')||
-    ['cards:train','cards:retry','cards:stop'].includes(op)&&can(s,'manage')&&can(s,'train'))return api(a,s.user)
  if(a.useSaved&&!can(s,'hostssh'))throw Error('Permission denied')
  if(['list','inventory'].includes(op)||Object.keys(groups).some(k=>can(s,k)&&groups[k].slice(1).includes(op)))return api(a)
  res.statusCode=403

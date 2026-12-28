@@ -70,8 +70,8 @@ async function test(){
   assert.equal(data.toString(),'host-terminal')
   ws.close()
   const inventory=await api('inventory',{pin})
-  assert(inventory.drives.length&&inventory.storage.locations.models)
-  assert((await api('pool:status')).error)
+  assert(inventory.drives.length&&inventory.storage.locations.output&&!inventory.storage.locations.models)
+  for(const op of ['pool:status','train','chat:load','models:list','assistant:settings','cards:list'])assert((await api(op,{pin})).error)
   assert((await api('storage',{pin,storage:{locations:{}}})).error)
   if(!i){
    assert((await api('start',{pin,command:'echo JOB_OK'})).job.running)

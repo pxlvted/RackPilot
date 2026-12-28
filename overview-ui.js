@@ -1,7 +1,7 @@
 // The volume editor stays mounted while live hardware readings refresh.
 function showOverview(n,onLogs,initial='overview'){
  const preview=demo
- const tabs={overview:'Overview',hardware:'Hardware',network:'Network',storage:'Storage',models:'Models'}
+ const tabs={overview:'Overview',hardware:'Hardware',network:'Network',storage:'Storage'}
  let selected=Object.hasOwn(tabs,initial)?initial:'overview',busy=false,editing=false,info
  const valid=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0
  const quantity=(v,unit)=>valid(v)?Number(v.toFixed(1))+' '+unit:null
@@ -24,7 +24,7 @@ function showOverview(n,onLogs,initial='overview'){
   <p id="ovNotice" role="status" hidden></p>
   ${Object.keys(tabs).map(id=>'<div id="ov-'+id+'" class="ov-content" hidden></div>').join('')}
   <div class="ov-actions">${n.job&&n.online&&onLogs?'<button type="button" id="ovLogs">Job logs</button>':''}
-   ${preview?'':'<button type="button" id="ovRemove">Remove node</button>'}
+   ${preview?'':'<button type="button" id="ovRemove">Remove server</button>'}
   </div></div>`,null)
  const root=$('body').querySelector('.ov-root')
  const active=()=>dialog.open&&root.isConnected
@@ -91,10 +91,6 @@ function showOverview(n,onLogs,initial='overview'){
    b.setAttribute('aria-pressed',String(visible))
    $('ov-'+b.dataset.panel).hidden=!visible
   }
-  if(selected==='models'&&!$('ov-models').childElementCount){
-   if(preview||!n.online)$('ov-models').innerHTML=empty('Connect a real worker to manage its models.')
-   else renderModels($('ov-models'),n)
-  }
   if(selected==='storage'&&!editing&&info&&typeof renderStorage==='function'){
    storage.replaceChildren()
    renderStorage(storage,n,info)
@@ -128,7 +124,6 @@ function showOverview(n,onLogs,initial='overview'){
   dialog.classList.remove('wide')
   modal('Rename server','<label>Server name<input id="serverName" maxlength="64" autocomplete="off"></label><p>Leave blank to use the hostname. This only changes the name in Rackpilot.</p>','Save name',async()=>{
    await api('nodes:rename',{pin:node.pin,name:$('serverName').value})
-   inventoryExpiry=0
   })
   const input=$('serverName')
   input.value=node.name
@@ -147,7 +142,6 @@ function showOverview(n,onLogs,initial='overview'){
  storage.innerHTML=empty(preview?'Storage changes require a real worker.':'Reading mounted volumes…')
  refreshButton.hidden=preview
  refreshButton.onclick=()=>{
-  if(selected==='models')return $('ov-models').querySelector('[data-reload]')?.click()
   if(selected==='storage'&&editing){
    if(!confirm('Reload storage settings and discard unsaved edits?'))return
    editing=false
@@ -157,7 +151,7 @@ function showOverview(n,onLogs,initial='overview'){
  }
  if(preview||!n.online){
   notice.hidden=false
-  notice.textContent=preview?'Demo node. Only simulated readings are shown.':'Node offline. Refresh after reconnecting.'
+  notice.textContent=preview?'Demo server. Only simulated readings are shown.':'Server offline. Refresh after reconnecting.'
  }
  showTab()
  if(!preview){

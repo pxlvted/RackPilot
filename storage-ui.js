@@ -2,7 +2,7 @@ function renderStorage(container,n,inventory){
  const drives=inventory.drives||[]
  const fmt=b=>Number.isFinite(b)?(b/2**30).toFixed(1)+' GiB':'Unknown'
  const state=inventory.storage
- const labels={models:'Model weights',data:'Training data',cache:'Cache',output:'Models and saves'}
+ const labels={data:'Job data',cache:'Temporary files',output:'Job output'}
  container.innerHTML='<h3>Mounted volumes</h3><div class="volumes">'+drives.map(d=>{
   const percent=d.total?Math.min(100,Math.max(0,Math.round(d.used/d.total*100))):0
   return `<div><b>${esc(d.label||d.path)}</b><code>${esc(d.path)}</code>
@@ -18,7 +18,7 @@ function renderStorage(container,n,inventory){
  hostStorage(container,n,inventory,fmt)
  const panel=document.createElement('div')
  panel.className='store-config'
- panel.innerHTML='<h3>Storage for new jobs</h3><p>Choose mounted drives and writable subfolders. Existing files stay in place. Training data includes the text you submit. The output folder stores exported models, checkpoints and chat. Changing model weights folders may trigger a new download.</p>'
+ panel.innerHTML='<h3>Storage for new jobs</h3><p>Commands can use RACK_DATA, RACK_CACHE and RACK_OUTPUT. Existing files stay in place.</p>'
  const fields={}
  for(const [key,label] of Object.entries(labels)){
   const row=state.locations[key]
@@ -61,6 +61,8 @@ function renderStorage(container,n,inventory){
  message.setAttribute('role','status')
  save.onclick=async()=>{
   const locations={}
+  const legacy=state.locations.models
+  if(legacy)locations.models={drive:legacy.drive,folder:legacy.folder}
   for(const [k,{select,input}] of Object.entries(fields)){
    locations[k]={drive:select.value,folder:select.value?input.value.trim():''}
   }

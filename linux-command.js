@@ -26,14 +26,13 @@ function source(publicKey,reinstall=!!publicKey){
  const files={
   'package.json':JSON.stringify(manifest),
   'package-lock.json':JSON.stringify({name:manifest.name,lockfileVersion:3,requires:true,packages}),
-  'setup-ai.cjs':read('setup-ai.cjs').replace('__AGENT__',Buffer.from("require('./agent.js')").toString('base64'))
-    .replace('__REQ__',Buffer.from(read('requirements-hf.txt')).toString('base64'))
+  'setup-agent.cjs':read('setup-agent.cjs').replace('__AGENT__',Buffer.from("require('./agent.js')").toString('base64'))
  }
- for(const file of ['model-library.js','model_library.py','vault.js','common.js','agent.js','bandwidth.js','rack_bandwidth.py','solo-training.js','resumable-worker.js','receive-update.js','worker-version.json','storage.js','inventory.js','hf_worker.py','snapshot.py','scratch.py','trainer.py'])files[file]=read(file)
+ for(const file of ["receive-update.js","common.js","bandwidth.js","agent.js","storage.js","inventory.js","worker-version.json"])files[file]=read(file)
  if(publicKey){
   if(!/^ssh-ed25519 [A-Za-z0-9+/=]+$/.test(publicKey))throw Error('Invalid controller key')
-  files['setup-ai.cjs']=files['setup-ai.cjs'].replace("process.env.RACK_SERVICE='1'","process.env.BIND='127.0.0.1'\nprocess.env.RACK_SERVICE='1'")
-  files['setup-ai.cjs']=files['setup-ai.cjs'].replace(" // CONTROLLER_LINK",line=>line+'\n ;('+assignController.toString()+')('+JSON.stringify(publicKey)+')')
+  files['setup-agent.cjs']=files['setup-agent.cjs'].replace("process.env.RACK_SERVICE='1'","process.env.BIND='127.0.0.1'\nprocess.env.RACK_SERVICE='1'")
+  files['setup-agent.cjs']=files['setup-agent.cjs'].replace(" // CONTROLLER_LINK",line=>line+'\n ;('+assignController.toString()+')('+JSON.stringify(publicKey)+')')
  }
  const body=Object.entries(files).map(([name,data])=>"cat > "+name+" <<'RACK_FILE'\n"+data+"\nRACK_FILE").join('\n')
  let script=read('linux-worker.sh')

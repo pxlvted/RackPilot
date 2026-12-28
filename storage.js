@@ -5,11 +5,8 @@ const path=require('node:path')
 function storage(config,drivePath,controller=false){
  const file=controller?'controller-storage.json':'storage.json'
  const home=path.resolve(config.home)
- const env=process.env
- const hf=env.HF_HOME||path.join(env.XDG_CACHE_HOME||path.join(os.homedir(),'.cache'),'huggingface')
  const defaults=controller==='vault'?{root:home}:controller?{data:path.join(home,'data'),output:path.join(home,'models')}:{
-  models:env.HF_HUB_CACHE||env.HUGGINGFACE_HUB_CACHE||path.join(hf,'hub'),
-  data:env.HF_DATASETS_CACHE||path.join(home,'data'),
+  data:path.join(home,'data'),
   cache:path.join(home,'cache'),
   output:path.join(home,'output')
  }
@@ -66,7 +63,7 @@ function storage(config,drivePath,controller=false){
   if(!input?.locations||!keys.every(k=>Object.hasOwn(input.locations,k)))throw Error('Provide all storage locations')
   const values=Object.fromEntries(keys.map(k=>[k,validate(input.locations[k])]))
   const result=await resolveAll(values,true)
-  config.save(file,values)
+  config.save(file,{...read(),...values})
   return result
  }
  async function paths(){

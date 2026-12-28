@@ -28,16 +28,16 @@ if command -v sha256sum >/dev/null; then actual=$(sha256sum node.tar.gz); else a
 tar -xzf node.tar.gz "$archive/bin/node"
 mv "$archive/bin/node" ./node
 rm -f node.tar.gz
-./node -e "require('fs').writeFileSync('setup-ai.cjs',Buffer.from(require('fs').readFileSync(0,'utf8'),'base64'))" <<'PAYLOAD'
+./node -e "require('fs').writeFileSync('setup-agent.cjs',Buffer.from(require('fs').readFileSync(0,'utf8'),'base64'))" <<'PAYLOAD'
 __SETUP__
 PAYLOAD
-./node setup-ai.cjs
+./node setup-agent.cjs
 rm -f agent-status
 if [ "$os" = Linux ]; then
  mkdir -p "$HOME/.config/systemd/user"
  cat > "$HOME/.config/systemd/user/rackpilot-worker.service" <<'UNIT'
 [Unit]
-Description=Rackpilot AI cluster worker
+Description=Rackpilot server agent
 After=network.target
 [Service]
 WorkingDirectory=%h/.rackpilot

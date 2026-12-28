@@ -100,8 +100,7 @@ function install(c,password,progress,write=()=>{},publicKey,replace=false){
      progress('Installing system packages and Node.js')
      s.end((replace?reinstall:preflight)+require('./linux-command').command(publicKey,replace)+'\n')
     }
-    if(!output.includes('AI environment verified')&&output.includes('Installing private Python'))progress('Downloading Python, PyTorch and AI packages')
-    if(output.includes('AI environment verified'))progress('Starting the worker service')
+    if(output.includes('Worker launcher ready.'))progress('Starting the worker service')
    })
    s.on('close',code=>{
     stdout(null,true);stderr(null,true)

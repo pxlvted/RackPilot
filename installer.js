@@ -26,8 +26,7 @@ function command(url,digest){
 }
 function setupFiles(agent){
  const read=name=>fs.readFileSync(path.join(__dirname,name),'utf8').replaceAll('\r\n','\n')
- const setup=read('setup-ai.cjs').replace('__AGENT__',agent.toString('base64'))
-  .replace('__REQ__',Buffer.from(read('requirements-hf.txt')).toString('base64'))
+ const setup=read('setup-agent.cjs').replace('__AGENT__',agent.toString('base64'))
  const payload=Buffer.from(setup).toString('base64')
  return new Map([['join-cluster.cjs',agent],...['setup-worker.ps1','setup-worker.sh'].map(name=>
   [name,Buffer.from(read(name).replace('__SETUP__',payload))])])

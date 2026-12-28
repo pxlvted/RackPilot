@@ -8,7 +8,7 @@ if(-not [Environment]::Is64BitOperatingSystem){throw 'A 64-bit Windows machine i
 $root=Join-Path $HOME '.rackpilot'
 $null=New-Item -ItemType Directory -Force -Path $root
 $node=Join-Path $root 'node.exe'
-$setup=Join-Path $root 'setup-ai.cjs'
+$setup=Join-Path $root 'setup-agent.cjs'
 $taskName='Rackpilot Worker'
 $old=Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
 if($old -and ($old.Actions.Execute -ne $node -or $old.Principal.UserId -notin @($identity.Name,$identity.User.Value,$env:USERNAME))){throw 'An existing task belongs to another installation.'}
@@ -23,12 +23,12 @@ if(!(Test-Path -LiteralPath $node) -or (Get-FileHash -LiteralPath $node -Algorit
 }
 [IO.File]::WriteAllBytes($setup,[Convert]::FromBase64String('__SETUP__'))
 & $node $setup
-if($LASTEXITCODE -ne 0){throw 'AI setup failed. Review the output above.'}
+if($LASTEXITCODE -ne 0){throw 'Worker setup failed. Review the output above.'}
 $action=New-ScheduledTaskAction -Execute $node -Argument 'start-agent.cjs' -WorkingDirectory $root
 $principal=New-ScheduledTaskPrincipal -UserId $identity.User.Value -LogonType S4U -RunLevel Limited
 $settings=New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([timespan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -RestartCount 5 -RestartInterval (New-TimeSpan -Minutes 1)
 $trigger=New-ScheduledTaskTrigger -AtStartup
-$null=Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force -Description 'Rackpilot AI cluster worker'
+$null=Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force -Description 'Rackpilot server agent'
 $status=Join-Path $root 'agent-status'
 if(Test-Path -LiteralPath $status){Remove-Item -LiteralPath $status}
 Start-ScheduledTask -TaskName $taskName

@@ -7,16 +7,10 @@ accountEvents.onmessage=()=>location.replace('/')
   nodes:'#add,[data-action=pair],#ovRemove',
   hostssh:'[data-page=Terminal],[data-action=ssh]',
   storage:'[data-panel=storage]',
-  models:'[data-page=Models],[data-action=models],[data-panel=models]',
-  manage:'.model-tools,.model-storage label,.model-storage button',
-  train:'#selectIdle,#train,#hint,#training',
-  host:'#chatSetup,#unload,.model-cpu',
-  chat:'[data-page=Chat],#openChat'
  }
  const style=document.createElement('style')
  style.textContent=Object.entries(restrictions).filter(([key])=>!can(key))
   .map(([,selector])=>selector+'{display:none!important}').join('\n')+
-  (!can('train')&&!can('chat')?'#team{display:none!important}':'')+
   '.heading .row{flex-wrap:wrap}.rights label{display:flex;align-items:center;gap:10px;padding:7px 0}.rights input{width:auto}#logout{overflow-wrap:anywhere}'
  document.head.append(style)
 })()
