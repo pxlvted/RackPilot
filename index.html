@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="/storage.css">
 <link rel="stylesheet" href="/update.css">
 <link rel="stylesheet" href="/monitor.css">
+<link rel="stylesheet" href="/advisor.css">
 </head>
 <body>
 <header><div class="mast">
@@ -20,12 +21,13 @@
 <button data-page="Workloads"><i data-lucide="workflow"></i>Jobs<span id="jobCount"></span></button>
 <button data-page="Events"><i data-lucide="history"></i>Events</button>
 <button data-page="Terminal"><i data-lucide="square-terminal"></i>Terminal</button>
+<button id="advisorTab" data-page="Assistant" aria-controls="advisor"><i data-lucide="sparkles"></i>Assistant</button>
 </nav>
 <button id="jump" aria-keyshortcuts="Control+k Meta+k" aria-label="Quick search"><i data-lucide="search"></i><span>Quick search</span><kbd>Ctrl K</kbd></button>
 <button id="toggle"></button>
 <details id="userMenu">
 <summary aria-label="Account menu"><i data-lucide="user-round"></i><span>Account</span><i data-lucide="chevrons-up-down"></i></summary>
-<div><button id="accounts" hidden>Accounts</button><button id="logout">Sign out</button></div></details>
+<div><button id="providerMenu" hidden>Assistant settings</button><button id="accounts" hidden>Accounts</button><button id="logout">Sign out</button></div></details>
 </div></header>
 <main>
 <section class="heading"><div><h1 id="title">Server fleet</h1><div class="stamp"><small id="mode"></small><time id="fresh"></time></div><p id="intro"></p></div>
@@ -44,6 +46,7 @@
 <div id="eventRows"></div>
 </section>
 
+<section id="advisor" aria-label="Server assistant" hidden></section>
 <div id="desk">
 <div id="work">
 <div id="sheet">
@@ -119,4 +122,5 @@
 <script src="/overview-ui.js"></script>
 <script src="/update-ui.js"></script>
 
+<script src="/advisor-ui.js"></script>
 </body></html>

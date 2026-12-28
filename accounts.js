@@ -1,6 +1,7 @@
 const crypto=require('node:crypto')
 const {read,save}=require('./common')
 const groups={
+ advice:['Use the configured AI assistant (provider charges may apply)'],
  logs:['Read job logs','logs'],
  jobs:['Run and stop jobs (arbitrary commands)','start','stop'],
  hostssh:['Host SSH (full access as the linked login)','host:exec','host:credential','host:targets'],
@@ -83,6 +84,9 @@ function dispatch(req,res,a,api){
  }
  if(op==='auth:logout'){revoke(s.id);setCookie(res,'');return {}}
  if(op==='auth:me')return {...profile(s.user),labels,dependencies}
+ if(['advisor:info','advisor:save','advisor:threads','advisor:read','advisor:remove','advisor:send'].includes(op)&&can(s,'advice')&&(op!=='advisor:save'||s.user.admin)){
+  return require('./advisor').handle(s.user,a,res,()=>session(req)===s)
+ }
  if(s.user.admin){
   if(op==='accounts:list')return users.map(profile)
   if(op==='accounts:create'||op==='accounts:edit')return profile(edit(a))

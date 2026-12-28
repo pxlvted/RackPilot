@@ -160,7 +160,7 @@ $('stats').onclick=e=>{
 $('seeEvents').onclick=()=>navigate('Events',true)
 function drawFleet(all,record){
  const active=page==='Cluster'&&all.length>0
- $('desk').hidden=page==='Events'
+ $('desk').hidden=page==='Events'||page==='Assistant'
  $('tools').hidden=$('insights').hidden=!active
  $('editGroup').hidden=!$('group').value
  if(record){

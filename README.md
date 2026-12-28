@@ -42,6 +42,18 @@ Choose Run job on an idle server to run a preset or custom shell command. Jobs r
 
 Before switching from an older version, finish or stop any training, hosting and model transfers. The server dashboard leaves existing files in place and does not resume those tasks.
 
+## Server assistant
+
+Open **Assistant** for a local report or an AI conversation. **Local health report** summarizes the latest browser readings, even in demo mode. No provider is needed. Demo mode cannot send messages to a provider.
+
+For AI chat, an administrator opens **Provider settings** and enters a trusted Chat Completions base URL, model ID and optional key. This is a new shared configuration. Grant the assistant permission in **Accounts** to let another user make requests billed to that provider. Only administrators can change the provider. The controller stores the key and conversations in plain text in its profile. Protect backups and use HTTPS for remote endpoints.
+
+**Server context** defaults to no telemetry. Select a server or a fleet summary to share readings. Fleet summaries include up to 48 hosts with alerts prioritized. You can include up to 12 recent events. **Preview data** holds the displayed snapshot for your next message. The provider also receives your question and up to eight previous exchanges. Start a new conversation to reset context. Never enter passwords or secrets.
+
+Conversations are separate by account, endpoint and model. The controller retains the latest 30 conversations with up to 30 exchanges each. Previous assistant data is not imported. Shell suggestions can be opened as an editable draft by users with job permission. Choose a specific idle server, verify every command and use **Start job** to run it. There is no automatic execution or log forwarding.
+
+Run `node test-advisor.js` for an isolated browser test with a local provider fixture.
+
 ## Add a Linux computer
 
 ### SSH setup

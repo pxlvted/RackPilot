@@ -12,8 +12,8 @@ const samples=['Atlas','Nova','Orion','Vega','Titan','Echo'].map((name,i)=>({
  gpus:[{name:['RTX 4090','RTX 3080 Ti','RTX 3060','RTX 3090','RTX 4070','GTX 1080 Ti'][i],busy:[96,83,2,91,0,0][i]}],
  disk:[43,71,26,92,11,0][i],uptime:[864000,49100,728000,6500,230000,0][i],job:[0,1,3].includes(i)?{running:true,name:['Nightly backup','Log rotation','','Disk audit'][i]}:null
 }))
-async function api(op,data={}){
- const r=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json','X-Rackpilot-User':account.name},body:JSON.stringify({op,...data})})
+async function api(op,data={},signal){
+ const r=await fetch('/api',{signal,method:'POST',headers:{'Content-Type':'application/json','X-Rackpilot-User':account.name},body:JSON.stringify({op,...data})})
  if(r.status===401)location.reload()
  const result=await r.json().catch(()=>{throw Error('Invalid dashboard response (HTTP '+r.status+'). Check the dashboard address and refresh the page.')})
  if(result.error)throw Error(result.error);return result
@@ -137,6 +137,8 @@ function render(record=false){
  drawFleet(all,record)
  $('timeline').hidden=page!=='Events'
  $('inventory').hidden=page==='Events'
+ $('advisor').hidden=page!=='Assistant'
+ if(page==='Assistant'){icons();return}
  if(page==='Events'){
   document.querySelector('#sheet>.toolbar').hidden=true
   drawEvents();icons();return
@@ -218,6 +220,7 @@ $('retryConnection').onclick=async e=>{
  try{await refresh()}finally{button.disabled=false}
 }
 function switchMode(d){
+ window.dispatchEvent(new Event("fleetmodechange"))
  includeFinished=false;demo=d;localStorage.mode=d?'demo':'live';resetFleet();$('search').value='';$('filter').selectedIndex=0
 
  resetMonitor();resetEvents();filters.clear()
@@ -263,6 +266,7 @@ function navigate(name,push=false){
  }
  if(push&&location.hash!=='#'+page)history.pushState(null,'','#'+page)
  render()
+ if(page==='Assistant')$('advisor').dispatchEvent(new Event('show'))
  window.scrollTo(0,0)
 }
 tabs.forEach(b=>b.onclick=()=>navigate(b.dataset.page,true))
@@ -279,6 +283,7 @@ document.addEventListener('keydown',e=>{
  if(e.key==='Escape'&&$('userMenu').open){
   $('userMenu').open=false;$('userMenu').querySelector('summary').focus()
  }
+ if(page==='Assistant')return
  if(page==='Events'&&e.key==='/'&&!e.target.matches('input,textarea,select')){e.preventDefault();$('eventQuery').focus();return}
  if(e.key==='/'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.target.matches('input,textarea,select')&&$('search').offsetWidth){
   e.preventDefault();$('search').focus();$('search').select()
@@ -293,17 +298,7 @@ $('grid').onclick=e=>{
  if(op==='star')return toggleStar(pin)
  if(op==='password')return saveHostLogin(n)
  if(op==='ssh')return openShell(n)
- if(op==='start'){modal('Run job - '+n.name,`<p>${demo?'Demo only. Commands are simulated.':'Commands run as the worker service account. Review the command before starting.'}</p><label>Preset <select id="preset"><option>Custom command</option><option>Disk usage</option><option>System uptime</option><option>Network configuration</option></select></label><label>Job name<input id="name" required placeholder="Maintenance task"></label><label>Command<textarea required id="cmd" placeholder="Enter a shell command"></textarea></label>`,'Start job',async()=>{
- const name=$('name').value,command=$('cmd').value
- if(demo)n.job={name,running:true};else await api('start',{pin,name,command})
- })
- $('preset').onchange=()=>{
- const i=$('preset').selectedIndex
- $('name').value=i?$('preset').selectedOptions[0].textContent:''
- $('cmd').value=(n.platform==='Windows_NT'||n.platform==='Windows'?['','powershell -NoProfile -Command "Get-PSDrive -PSProvider FileSystem"','net statistics workstation','ipconfig']:['','df -h','uptime','ip addr'])[i]
- }
- return
- }
+ if(op==='start')return jobEditor(n)
  if(op==='logs')return openLogs()
  function openLogs(){
   modal(n.job.name,`<div class="logTools">
@@ -462,3 +457,17 @@ function openShell(n){
  const w=socket=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ssh/'+pin),t=term;w.binaryType='arraybuffer'
  w.onmessage=e=>t.write(new Uint8Array(e.data));t.onData(d=>{if(w.readyState===1)w.send(d)});w.onclose=e=>{if(dialog.open&&t===term)t.writeln('\r\n'+(e.reason||'Disconnected'))};return
  }
+
+function jobEditor(n,draft){
+ const pin=n.pin
+ modal('Run job - '+n.name,`${draft?'<p>AI suggestion. Verify the server and every command before starting. The assistant cannot see the output.</p>':''}<p>${demo?'Demo only. Commands are simulated.':'Commands run as the worker service account. Review the command before starting.'}</p><label>Preset <select id="preset"><option>Custom command</option><option>Disk usage</option><option>System uptime</option><option>Network configuration</option></select></label><label>Job name<input id="name" required placeholder="Maintenance task"></label><label>Command<textarea required id="cmd" placeholder="Enter a shell command"></textarea></label>`,'Start job',async()=>{
+ const name=$('name').value,command=$('cmd').value
+ if(demo)n.job={name,running:true};else await api('start',{pin,name,command})
+ })
+ $('preset').onchange=()=>{
+ const i=$('preset').selectedIndex
+ $('name').value=i?$('preset').selectedOptions[0].textContent:''
+ $('cmd').value=(n.platform==='Windows_NT'||n.platform==='Windows'?['','powershell -NoProfile -Command "Get-PSDrive -PSProvider FileSystem"','net statistics workstation','ipconfig']:['','df -h','uptime','ip addr'])[i]
+ }
+ if(draft){$('cmd').value=draft;$('name').value='Assistant suggestion'}
+}

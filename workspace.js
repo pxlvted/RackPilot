@@ -62,7 +62,7 @@ function updateWorkspace(all,count){
 function quickSearch(){
  if(dialog.open)return
  const entries=tabs.filter(b=>getComputedStyle(b).display!=='none').map(b=>({
-  label:({Cluster:'Servers',Workloads:'Jobs',Terminal:'Terminal',Events:'Events'})[b.dataset.page],
+  label:({Cluster:'Servers',Workloads:'Jobs',Terminal:'Terminal',Events:'Events',Assistant:'Assistant'})[b.dataset.page],
   hint:'Go to page',run:()=>navigate(b.dataset.page,true)
  }))
  for(const n of demo?samples:real){
