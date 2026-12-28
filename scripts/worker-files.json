@@ -1,0 +1,8 @@
+[
+  "receive-update.js",
+  "common.js",
+  "bandwidth.js",
+  "agent.js",
+  "storage.js",
+  "inventory.js"
+]

@@ -1,7 +1,0 @@
-const os=require('os'),fs=require('fs'),path=require('path'),cp=require('child_process')
-const temp=fs.mkdtempSync(path.join(os.tmpdir(),'rackpilot-setup-'))
-console.log('Isolated test environment',temp)
-const script=fs.readFileSync('setup-agent.cjs','utf8').replace('__AGENT__',fs.readFileSync('join-cluster.js','base64'))
-const file=path.join(temp,'setup.cjs')
-fs.writeFileSync(file,script)
-cp.execFileSync(process.execPath,[file],{stdio:'inherit'})

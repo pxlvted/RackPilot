@@ -7,9 +7,10 @@
     "ws": "^8.23.4"
   },
   "scripts": {
+    "build": "node scripts/bundle.js && node scripts/linux-command.js",
     "start": "node supervisor.js",
-    "agent": "node agent.js",
-    "test": "node test.js"
+    "agent": "node worker/agent.js",
+    "test": "node tests/test.js"
   },
   "devDependencies": {
     "playwright-core": "^1.66.1"

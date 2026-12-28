@@ -1,8 +1,26 @@
 # Rackpilot
 
+## Project layout
+
+Run commands from the project root. Start the controller with `npm start` or `Start-Dashboard.cmd`. Use `npm run agent` to start the worker from source.
+
+| Folder | Contents |
+| --- | --- |
+| [controller/](controller/) | Dashboard server, accounts, Assistant, SSH and update coordination |
+| [public/](public/) | Login and dashboard HTML, browser scripts in `js/` and styles in `css/` |
+| [worker/](worker/) | Worker runtime, shared profile and bandwidth helpers, update code and generated version |
+| [scripts/](scripts/) | Build tools, shared worker file list and Linux setup templates |
+| [dist/](dist/) | Generated [worker bundle](dist/join-cluster.js) and Linux installer in [HTML](dist/Rackpilot-Linux.html) and [plain text](dist/Rackpilot-Linux.txt) |
+| [tests/](tests/) | Automated checks and fixtures. Run `npm test` for the SSH installation and tunnel tests. Run `tests/test-linux.sh` only in a disposable container. |
+| [docs/screenshots/](docs/screenshots/) | Dashboard previews |
+
+The Windows launchers and supervisor stay at the root so existing startup shortcuts keep working. For direct development launches use `node controller/dashboard.js` or `node dist/join-cluster.js`. Keep worker package inputs in `scripts/worker-files.json`. Building locally does not deploy updates.
+
+## Getting started
+
 Use Node.js 24 or newer. Run `npm install` once and `npm start` to launch the dashboard. Keep the console open. Complete setup at http://127.0.0.1:3080 or a printed LAN or Tailscale address. The default profile automatically prints HTTP links for private Wi-Fi and Ethernet interfaces and Tailscale on port 3080. LAN clients must be on the corresponding subnet. Tailscale clients must use their Tailscale IPv4 address. Set RACK_NETWORK=0 for local access only.
 
-Rackpilot prints HTTP addresses at startup and does not manage TLS certificates. Restart after interface changes. Network selection is in dashboard-network.js. HTTP carries passwords, cookies and terminal traffic in cleartext. Keep port 3080 private and restrict inbound traffic to Caddy where possible.
+Rackpilot prints HTTP addresses at startup and does not manage TLS certificates. Restart after interface changes. Network selection is in `controller/dashboard-network.js`. HTTP carries passwords, cookies and terminal traffic in cleartext. Keep port 3080 private and restrict inbound traffic to Caddy where possible.
 
 For HTTPS through Caddy, replace rack.example.com and 192.168.10.176 with your hostname and the printed LAN IP. The proxy must send the upstream Host and translate only the expected browser Origin for API and WebSocket requests. Keep Caddy on the allowed subnet.
 
@@ -22,7 +40,7 @@ Use **Accounts** to create a user or select an existing user to change permissio
 
 Sessions expire after 12 hours or a controller restart. Use **Sign out** before leaving a shared browser. Local processes and other services on the loopback host must be trusted. Dashboard login does not isolate OS users or protect an unlocked session.
 
-API clients must POST JSON with the exact dashboard Origin, sign in with `auth:login` using `name` and `password`, and retain the session cookie. Existing anonymous dashboard test clients need authentication. Run `node test-accounts.js` for an isolated Edge test.
+API clients must POST JSON with the exact dashboard Origin, sign in with `auth:login` using `name` and `password`, and retain the session cookie. Existing anonymous dashboard test clients need authentication. Run `node tests/test-accounts.js` for an isolated Edge test.
 
 ## Server monitoring and jobs
 
@@ -36,7 +54,7 @@ Select two to four servers and choose **Compare** to see current readings, peak 
 
 **Events** shows up to 200 observed availability, resource and job changes. Hidden tabs can miss changes. Reloading or switching modes clears the session history. Export filtered events or download a status snapshot as JSON. These files can include private server names and addresses. The log viewer lets you filter lines, pause display updates and download recent raw output. Keep exported files private.
 
-Run `node test-console-ui.js` with Edge installed to exercise these controls against an isolated controller and a simulated fleet.
+Run `node tests/test-console-ui.js` with Edge installed to exercise these controls against an isolated controller and a simulated fleet.
 
 Choose Run job on an idle server to run a preset or custom shell command. Jobs run under the worker service account. Use RACK_DATA, RACK_CACHE and RACK_OUTPUT for the folders configured under Details > Storage. Jobs shows the last command per server and its recent output. Use Terminal for interactive host administration.
 
@@ -52,7 +70,7 @@ For AI chat, an administrator opens **Provider settings** and enters a trusted C
 
 Conversations are separate by account, endpoint and model. The controller retains the latest 30 conversations with up to 30 exchanges each. Previous assistant data is not imported. Shell suggestions can be opened as an editable draft by users with job permission. Choose a specific idle server, verify every command and use **Start job** to run it. There is no automatic execution or log forwarding.
 
-Run `node test-advisor.js` for an isolated browser test with a local provider fixture.
+Run `node tests/test-advisor.js` for an isolated browser test with a local provider fixture.
 
 ## Add a Linux computer
 
@@ -93,4 +111,4 @@ In the live dashboard, click **Update all workers**. The dashboard sends its pac
 - **Restart required** means an older Docker worker staged the release but did not exit. For SSH-installed workers, click **Restart worker** and supply the original administrator login password once. Rackpilot checks the pinned SSH host and managed container before restarting it. The password is never stored. For direct workers, restart the managed container on the host and check updates again. New managed workers exit via a private process channel so the service manager can restart them.
 - **Failed** means the dashboard could not verify the update. Check the details, worker logs and write access to the launcher. The legacy job runner also needs Node on PATH and accessible storage folders.
 - The updater recognizes Rackpilot's Linux systemd, OpenRC and legacy Alpine Docker launchers and manual node join-cluster.js or join-cluster.cjs on Windows and Linux. Custom launchers may require manual maintenance. The update replaces the worker program, including bundled Node modules. Pairing, storage configuration and installed runtimes are retained. Host service changes and new container mounts still require host setup.
-- For development, run node bundle.js followed by node linux-command.js after worker changes to rebuild the version, update payload and standalone installer together.
+- For development, run `npm run build` after worker changes to rebuild the version, update payload and standalone installer together.

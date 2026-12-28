@@ -30,7 +30,7 @@ Prefer isolated development processes. Use a fresh PowerShell session per proces
 # Controller in one terminal
 $env:RACK_HOME = Join-Path $env:TEMP ("rack-controller-" + [guid]::NewGuid())
 $env:PORT = "13881"
-node dashboard.js
+node controller/dashboard.js
 ```
 
 ```powershell
@@ -39,7 +39,7 @@ $env:RACK_HOME = Join-Path $env:TEMP ("rack-worker-" + [guid]::NewGuid())
 $env:BIND = "127.0.0.1"
 $env:AGENT_PORT = "18821"
 $env:HF_HUB_CACHE = Join-Path $env:RACK_HOME "hub"
-node join-cluster.js
+node dist/join-cluster.js
 ```
 
 Open the isolated controller at `http://127.0.0.1:13881`, pair using the printed invitation. For tests, keep every storage folder inside a disposable test directory. A separate `RACK_HOME` alone does not isolate the default Hugging Face cache or a manually selected drive folder.
@@ -47,27 +47,27 @@ Open the isolated controller at `http://127.0.0.1:13881`, pair using the printed
 ## Safety and live operations
 
 - The controller can run commands and open shells on every paired worker. Keep it bound to loopback. Preserve Host, Origin, content-type, WebSocket and SSH host-key checks. Never publish credentials, invitation keys, private paths, chat contents or training data in logs, fixtures or generated installers.
-- `common.js` resolves `RACK_HOME` or the account's `~/.rackpilot`. Each profile contains sensitive identity and configuration files. Keep the same controller keys and catalog for recovery. Never reset a pairing, delete a profile, remove replicas, change live storage targets or perform a fleet rollout merely to test code.
+- `worker/common.js` resolves `RACK_HOME` or the account's `~/.rackpilot`. Each profile contains sensitive identity and configuration files. Keep the same controller keys and catalog for recovery. Never reset a pairing, delete a profile, remove replicas, change live storage targets or perform a fleet rollout merely to test code.
 - Before restarting a live controller, check training, chat, worker updates and active terminals. Verify the listening PID, command line and supervisor parent again immediately before any authorized restart. Do not kill unrelated Node or Python processes. A running supervisor may automatically relaunch its child.
-- Workers execute trusted workloads as their service account. SSH-installed workers bind to loopback. Preserve the restricted key and both host pins in ssh-tunnel.js and dashboard.js. Run node test-tunnel.js for nested SSH reconnects. Manually paired workers still use the direct port 7822 on a trusted LAN or VPN. Treat every selected compute and storage host as trusted with private AI data. SSH protects transfers. Rackpilot files are not encrypted at rest.
-- Avoid running installer or service test fixtures on the host. In particular, `test-linux.sh` can overwrite `/etc/os-release` and belongs in a disposable container.
+- Workers execute trusted workloads as their service account. SSH-installed workers bind to loopback. Preserve the restricted key and both host pins in controller/ssh-tunnel.js and controller/dashboard.js. Run node tests/test-tunnel.js for nested SSH reconnects. Manually paired workers still use the direct port 7822 on a trusted LAN or VPN. Treat every selected compute and storage host as trusted with private AI data. SSH protects transfers. Rackpilot files are not encrypted at rest.
+- Avoid running installer or service test fixtures on the host. In particular, `tests/test-linux.sh` can overwrite `/etc/os-release` and belongs in a disposable container.
 
 ## Code map
 
 | Area | Files and responsibilities |
 | --- | --- |
-| Controller | `dashboard.js` serves an explicit asset allowlist, handles JSON POST `/api`, SSH connections and WebSocket terminal sessions. `common.js` handles keys, profile paths and JSON state. |
-| Browser | `index.html`, `app.js`, `style.css` provide navigation, live/demo mode, node cards, terminal, modal and shared helpers. `shared-ui.js` handles training and `chat-ui.js` handles hosting. Feature scripts share browser globals. |
-| Worker | `agent.js` authenticates the controller, samples metrics, starts jobs and Python workers, and handles shell, inventory, storage and update requests. `channel.js` carries sequential JSON messages to a Python process over an SSH exec channel. |
+| Controller | `controller/dashboard.js` serves an explicit asset allowlist, handles JSON POST `/api`, SSH connections and WebSocket terminal sessions. `worker/common.js` handles keys, profile paths and JSON state. |
+| Browser | `public/index.html`, `public/js/app.js`, `style.css` provide navigation, live/demo mode, node cards, terminal, modal and shared helpers. `shared-ui.js` handles training and `chat-ui.js` handles hosting. Feature scripts share browser globals. |
+| Worker | `worker/agent.js` authenticates the controller, samples metrics, starts jobs and Python workers, and handles shell, inventory, storage and update requests. `channel.js` carries sequential JSON messages to a Python process over an SSH exec channel. |
 | Model library | models-ui.js and models.css manage worker cache entries through models:list, models:download and models:delete. model-library.js runs model_library.py. Test with node test-models.js (offline) and node check-models-ui.js (public tiny model). |
-| Technical overview | `inventory.js`, `overview-ui.js`, `overview.css` discover mounted volumes, CPU, RAM, GPU, OS, network and hardware. Some sensors may be unavailable. `storage.js`, `storage-ui.js`, `storage.css` handle worker-specific caches and custom-job folders. |
+| Technical overview | `worker/inventory.js`, `public/js/overview-ui.js`, `public/css/overview.css` discover mounted volumes, CPU, RAM, GPU, OS, network and hardware. Some sensors may be unavailable. `worker/storage.js`, `public/js/storage-ui.js`, `public/css/storage.css` handle worker-specific caches and custom-job folders. |
 | Worker storage | pool.js resolves participating workers and records file locations. vault.js validates and transfers worker-local files. |
 | Recovery | `recovery.js` uses SQLite WAL and full synchronization. `training.js` and `chat.js` orchestrate remote checkpoints and restoration. Base models use worker-local caches. |
 | Compute | `trainer.py` implements the byte-level GRU. `finetune.js` and `hf_worker.py` handle sharded LoRA. `placement.js` plans layer ranges. `elastic.js` owns reservations, capacity checks, membership changes and retries. |
-| Delivery | `bundle.js`, `linux-command.js`, `linux-worker.sh`, `setup-ai.cjs`, `copy-linux.template.html` build the worker and standalone Linux installer. `installer.js` and older setup scripts are separate legacy paths. |
-| Updates | `updates.js` coordinates upgrades, `receive-update.js` receives a staged release, `update-worker.cjs` validates the launcher, swaps files and supervises first boot. `update-ui.js` and `update.css` expose progress. |
+| Delivery | `scripts/bundle.js`, `scripts/linux-command.js`, `scripts/linux/linux-worker.sh`, `setup-ai.cjs`, `copy-linux.template.html` build the worker and standalone Linux installer. `installer.js` and older setup scripts are separate legacy paths. |
+| Updates | `controller/updates.js` coordinates upgrades, `worker/receive-update.js` receives a staged release, `worker/update-worker.cjs` validates the launcher, swaps files and supervises first boot. `public/js/update-ui.js` and `public/css/update.css` expose progress. |
 
-When adding browser files, update both the asset allowlist in `dashboard.js` and load order in `index.html`. Use existing `api`, `modal`, `esc` and DOM helpers. Treat worker names, paths and error text as untrusted. Preserve mobile layout and edits during refresh. Demo actions must never trigger real jobs or updates.
+When adding browser files, update both the asset allowlist in `controller/dashboard.js` and load order in `public/index.html`. Use existing `api`, `modal`, `esc` and DOM helpers. Treat worker names, paths and error text as untrusted. Preserve mobile layout and edits during refresh. Demo actions must never trigger real jobs or updates.
 
 ## API and persistence contracts
 
@@ -78,7 +78,7 @@ Use the exact controller origin, including port. The browser sends JSON with an 
 | Workers | `list`, `pair`, `remove`, `inventory`, `storage`, `start`, `stop`, `logs` |
 | Training | `hub`, `train`, `progress`, `cancel` |
 | Chat | `chat:adapters`, `chat:load`, `chat:state`, `chat:send`, `chat:stop`, `chat:clear`, `chat:unload` |
-| SSH provisioning | `setup:inspect`, `setup:start`, `setup:status` in `ssh-setup.js`. Verify the host key before authentication. Keep credentials out of logs, commands, state and files. Run `node test-ssh-setup.js` for an isolated SSH fixture. |
+| SSH provisioning | `setup:inspect`, `setup:start`, `setup:status` in `controller/ssh-setup.js`. Verify the host key before authentication. Keep credentials out of logs, commands, state and files. Run `node tests/test-ssh-setup.js` for an isolated SSH fixture. |
 | Installation and updates | `install:linux`, `updates:start`, `updates:status`, `updates:restart` |
 
 Worker-only `vault` and `update` operations are internal. Keep direct browser access blocked. Pairing pins the SSH host key, exchanges a short-lived invitation for a controller public key, and rejects invitation replay. Removing a dashboard record leaves the remote service installed.
@@ -104,15 +104,15 @@ Worker-only `vault` and `update` operations are internal. Keep direct browser ac
 After changing any packaged worker source, Python helper or dependency, run these from the project root in this order.
 
 ```powershell
-node bundle.js
-node linux-command.js
+node scripts/bundle.js
+node scripts/linux-command.js
 ```
 
-The first command computes `worker-version.json` from the included files and creates `join-cluster.js`. The second generates `Rackpilot-Linux.txt` and `Rackpilot-Linux.html`. Never hand-edit generated artifacts. Keep the explicit worker file lists in both builders consistent. Include new dependencies in the bundle and installer manifest/lockfile logic. Rebuild before tests that launch `join-cluster.js`. Controller-only changes normally require a controller restart. Browser-only edits usually need a refresh.
+The first command computes `worker/worker-version.json` from the included files and creates `dist/join-cluster.js`. The second generates `dist/Rackpilot-Linux.txt` and `dist/Rackpilot-Linux.html`. Never hand-edit generated artifacts. Both builders use the shared list in `scripts/worker-files.json`. Include new dependencies in the bundle and installer manifest/lockfile logic. Rebuild before tests that launch `dist/join-cluster.js`. Controller-only changes normally require a controller restart. Browser-only edits usually need a refresh.
 
 The one-paste installer embeds the worker sources. It still downloads public packages and runtimes. Ubuntu, Debian and Mint use systemd. Alpine uses OpenRC and a Debian Docker container for glibc-based AI packages. Alpine sees only explicitly bound storage folders. See `README.md` for the `/mnt` and `/media` sharing convention.
 
-Authorized **Update all workers** operations process up to three workers concurrently. Older agents use authenticated shell jobs for first transfer. Updated agents accept a binary SSH stream. Preserve checksums, job and terminal guards, atomic replacement, startup rollback, `rackpilot-ready` and version verification on reconnect. Offline or busy nodes need a retry. Older Docker workers can need a one-time explicit restart via restart-container.js. Never use a stored setup password. Worker updates retain host runtimes, Python dependencies, mounts and service configuration. Changes to those can require host setup.
+Authorized **Update all workers** operations process up to three workers concurrently. Older agents use authenticated shell jobs for first transfer. Updated agents accept a binary SSH stream. Preserve checksums, job and terminal guards, atomic replacement, startup rollback, `rackpilot-ready` and version verification on reconnect. Offline or busy nodes need a retry. Older Docker workers can need a one-time explicit restart via controller/restart-container.js. Never use a stored setup password. Worker updates retain host runtimes, Python dependencies, mounts and service configuration. Changes to those can require host setup.
 
 ## Verification menu
 
@@ -120,13 +120,13 @@ Choose tests for the touched code. Run integration tests serially because severa
 
 | Change | Checks |
 | --- | --- |
-| Basic worker and SSH | `npm.cmd test` runs only `test.js`. Check changed JS with `node --check <file>`. |
-| Hardware and folders | `node test-inventory.js`, `node test-storage.js`, `node check-overview-ui.js` |
+| Basic worker and SSH | `npm.cmd test` runs only `tests/test.js`. Check changed JS with `node --check <file>`. |
+| Hardware and folders | `node tests/test-inventory.js`, `node tests/test-storage.js`, `node tests/check-overview-ui.js` |
 | Local storage | Run node check-pool-ui.js, node test-training.js and node test-restart.js on isolated workers. |
 | Placement and membership | `node test-placement.js`, `node test-elastic.js`, `node test-grow.js`, `node test-hotchat.js` |
 | Fine-tuning and chat | `node test-hf.js`, `node test-chat.js`. Use local tiny fixtures before expensive public models. |
-| Restart and updates | `node test-supervisor.js`, `node test-updates.js`, `node check-update-ui.js`. These intentionally restart temporary processes. |
-| Live UI and packaging | `node check-ui.js`, `node check-placement-ui.js`, `node check-install-ui.js`. Inspect their localhost assumptions. Browser tests use Playwright Core and installed Microsoft Edge. Hub search requires internet access. |
+| Restart and updates | `node tests/test-supervisor.js`, `node tests/test-updates.js`, `node tests/check-update-ui.js`. These intentionally restart temporary processes. |
+| Live UI and packaging | `node check-ui.js`, `node check-placement-ui.js`, `node tests/check-install-ui.js`. Inspect their localhost assumptions. Browser tests use Playwright Core and installed Microsoft Edge. Hub search requires internet access. |
 
 ## Handoff status
 

@@ -3,7 +3,7 @@ const path=require('node:path')
 let stopping=false,child,timer,failures=0
 function launch(){
  const started=Date.now()
- child=spawn(process.execPath,[path.join(__dirname,'dashboard.js')],{cwd:__dirname,stdio:'inherit',windowsHide:true})
+ child=spawn(process.execPath,[path.join(__dirname,'controller','dashboard.js')],{cwd:__dirname,stdio:'inherit',windowsHide:true})
  console.log('Rackpilot controller PID '+child.pid)
  child.once('error',e=>console.error(e.message))
  child.once('close',(code,signal)=>{
