@@ -355,3 +355,24 @@ dialog::backdrop{background:#050b16bb;backdrop-filter:blur(5px)}
 .layer-preview section p{display:grid;gap:3px}
 .layer-preview span{margin-top:5px;font-weight:600}
 .layer-preview meter{width:100%;height:12px}
+.load-shell [hidden]{display:none!important}
+.load-options{padding:0;overflow:hidden;background:#121819}
+.load-options summary{padding:14px;color:var(--green)}
+.load-options [data-overview]{display:block;margin-top:6px;font-size:12px;font-weight:400;color:var(--muted);line-height:1.5}
+.load-group{padding:14px;border-top:1px solid var(--line)}
+.load-group>b{font-size:14px;color:var(--green)}
+.load-options .load-dial label{display:grid;grid-template-columns:minmax(0,1fr) 88px;align-items:center;gap:8px;line-height:1.4}
+.load-dial input[type=number]{margin:0;padding:7px 4px;text-align:right;font-variant-numeric:tabular-nums}
+.load-dial input[type=range]{accent-color:var(--green);padding:0;height:22px;cursor:pointer;margin:6px 0 0}
+.load-options .load-group p,#chatPane aside .load-group p{color:var(--muted);font-size:12px;margin:4px 0 10px}
+.load-options select{padding:9px}
+.load-chips{display:flex;gap:4px;flex-wrap:wrap}
+.load-chips button{margin:0;flex:1;padding:6px 4px;font-size:12px}
+.load-chips [aria-pressed=true]{color:var(--green);background:#243423;border-color:#729452}
+.load-options [data-preview]{width:100%;color:var(--green)}
+.load-options [data-defaults]{width:100%;background:transparent;border:none;border-radius:0;border-top:1px solid var(--line);margin:0;color:var(--muted)}
+.load-options [data-defaults]:hover{color:white;background:var(--card)}
+.load-options .layer-preview strong{font-size:16px;letter-spacing:0}
+#chatPane aside .layer-preview [data-warning],.load-options .layer-preview [data-warning]{color:#ffad97}
+.layer-preview small{font:inherit;text-transform:none;letter-spacing:0}
+dialog:has(.load-shell){width:min(560px,96vw)}

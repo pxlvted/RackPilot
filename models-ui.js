@@ -56,12 +56,12 @@ async function renderModelInventory(nodes,force=false){
    if(!workers.length)throw Error(output.format?'Choose an idle worker with the latest Rackpilot update.':'No idle chat workers available.')
    modal('Run '+c.name,(output.format?'<p>Choose one worker for byte-level text completion. CPU is used when CUDA is unavailable.</p>':'<p>Choose workers to load the trained adapter and its pinned base.</p>')+
     workers.map(n=>'<label class="model-cpu"><input name="runWorker" type="'+(output.format?'radio':'checkbox')+'" value="'+esc(n.pin)+'" '+(workers.length===1?'checked':'')+'>'+esc(n.name)+' '+esc(memoryLabel(n))+'</label>').join('')+
-    (output.format?'':'<label class="model-cpu"><input type="checkbox" id="runCpu">Allow CPU fallback</label>')+loadControls(!!output.format),'Run & chat',async()=>{
+    loadControls(!!output.format),'Run & chat',async()=>{
      if(demo||page!=='Models')return
      const pins=[...$('body').querySelectorAll('[name=runWorker]:checked')].map(el=>el.value)
      if(!pins.length)throw Error('Select a worker.')
      const options=loadOptions($('body'),!!output.format)
-     const allowCPU=!!output.format||$('runCpu').checked
+     const allowCPU=!!output.format||$('body').querySelector('[data-fallback]').checked
      selected.clear()
      pins.forEach(pin=>selected.add(pin))
      dialog.close()
@@ -282,7 +282,7 @@ function renderModels(root,node){
  '<select aria-label="Search results" hidden></select><p>Chat supports unquantized Llama, Mistral, Qwen2 and Qwen3 safetensors.</p>'+
  '<div class="model-task" role="status"></div><p class="model-error" role="alert"></p>'+
  '<div class="model-header"><strong>Reading cache...</strong><button data-reload type="button">Reload</button></div>'+
- '<label class="model-cpu"><input type="checkbox"> Allow CPU fallback</label><div class="model-rows"></div>'
+ '<div class="model-rows"></div>'
  const find=s=>root.querySelector(s),input=find('input'),results=find('select'),error=find('.model-error'),task=find('.model-task'),rows=find('.model-rows'),reload=find('[data-reload]'),download=find('[data-download]')
  const controls=document.createElement('section')
  controls.className='model-storage'
@@ -324,11 +324,11 @@ function renderModels(root,node){
   task.append(line,bar)
  }
  function configureRun(title,model,scratch=false){
-  const allowCPU=scratch||find('.model-cpu input').checked
   const request={pins:[pin],...model}
   modal(title,'<p>'+esc(node.name)+' '+esc(memoryLabel(node))+'</p>'+loadControls(scratch),'Load model',async()=>{
    if(demo||!can('host'))return
    const options=loadOptions($('body'),scratch)
+   const allowCPU=scratch||$('body').querySelector('[data-fallback]').checked
    selected.clear();selected.add(pin)
    dialog.close()
    chatTab.click()

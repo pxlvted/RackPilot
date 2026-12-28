@@ -1,30 +1,48 @@
 let chatState={messages:[]},chatVersion=0,chatTimer,chatSelection=new Set()
-function loadControls(scratch=false){
- return '<details class="load-options"><summary>Load settings</summary>'+
- '<label>Device<select data-load="device"><option value="auto">Prefer GPU</option><option value="cpu">CPU only</option></select></label>'+
- '<label>CPU threads per worker<input data-load="threads" type="number" min="1" max="64" placeholder="Worker default"></label>'+
- '<label>Prompt batch (tokens)<input data-load="batch" type="number" min="1" max="128" required value="32"></label>'+
- '<div class="hf-options" '+(scratch?'hidden':'')+'>'+
- '<label>Context (tokens)<input data-load="context" type="number" min="1" required value="4096"></label>'+
- '<p>Includes the reply. Limited by the model. Larger contexts and batches use more memory.</p>'+
- '<label>GPU precision<select data-load="precision"><option value="auto">Auto (BF16 or FP16)</option><option value="float16">FP16</option><option value="bfloat16">BF16</option><option value="float32">FP32</option></select></label>'+
- '<label>Attention<select data-load="attention"><option value="eager">Eager</option><option value="sdpa">PyTorch SDPA</option></select></label>'+
- '<label>Free VRAM reserved (%)<input data-load="reserve" type="number" min="10" max="75" required value="10"></label>'+
- '<p>At least 384 MiB per GPU. CPU uses FP32. GPU settings apply to base models and LoRA only.</p>'+
- '<button type="button" data-preview>Preview memory &amp; layers</button><div class="layer-preview" aria-live="polite"></div></div>'+
- '<button type="button" data-defaults>Reset load settings</button></details>'
-}
-document.addEventListener('click',event=>{
- const panel=event.target.closest('[data-defaults]')?.closest('details')
- if(panel)clearPreview(panel)
- if(panel)for(const el of panel.querySelectorAll('[data-load]')){
-  if(el.tagName==='SELECT')el.selectedIndex=0
-  else el.value=el.defaultValue
+function loadControls(scratch=false,chat=false){
+ function dial(key,title,min,max,value,hint){
+  return '<div class="load-dial"><label>'+title+'<input data-load="'+key+'" aria-label="'+title+'" type="number" min="'+min+'" '+(key==='context'?'':'max="'+max+'" ')+(value?'required value="'+value+'"':'placeholder="Auto"')+'></label>'+
+   '<input type="range" aria-label="'+title+' slider" data-slider="'+key+'" min="'+(value?min:0)+'" max="'+max+'" value="'+value+'"><p>'+hint+'</p></div>'
  }
-})
+ return '<div class="load-shell"><label class="pick load-fallback" '+(scratch?'hidden':'')+'><input type="checkbox" data-fallback '+(chat?'id="chatCpu"':'')+'>Allow CPU fallback</label>'+
+ '<details class="load-options"><summary>Advanced load settings<span data-overview></span></summary>'+
+ '<div class="load-group"><b>Compute</b>'+
+ '<label>Device<select data-load="device"><option value="auto">Prefer GPU</option><option value="cpu">CPU only</option></select></label>'+
+ dial('threads','CPU threads per worker',1,64,'','Slide to zero or clear to use the worker default.')+
+ dial('batch','Prompt batch (tokens)',1,128,32,'Larger batches process more tokens at once and need more memory.')+'</div>'+
+ '<div class="hf-options" '+(scratch?'hidden':'')+'><div class="load-group"><b>Context window</b>'+
+ dial('context','Context length (tokens)',1,32768,4096,'Includes the reply. Enter any length or preview to see the model limit.')+
+ '<div class="load-chips">'+[2048,4096,8192,16384,32768].map(n=>'<button type="button" data-length="'+n+'">'+n/1024+'K</button>').join('')+'</div></div>'+
+ '<div class="load-group"><b>Memory &amp; attention</b><div data-gpu>'+
+ '<label>GPU precision<select data-load="precision"><option value="auto">Auto (BF16 or FP16)</option><option value="float16">FP16</option><option value="bfloat16">BF16</option><option value="float32">FP32</option></select></label>'+
+ dial('reserve','Free VRAM reserved (%)',10,75,10,'At least 384 MiB per GPU. CPU weights use FP32.')+'</div>'+
+ '<label>Attention<select data-load="attention"><option value="eager">Eager</option><option value="sdpa">PyTorch SDPA</option></select></label></div>'+
+ '<div class="load-group"><b>Layer placement</b><p>Split layers automatically by free memory or preview to assign layers and devices yourself.</p>'+
+ '<button type="button" data-preview>Preview memory &amp; layers</button><div class="layer-preview" aria-live="polite"></div></div></div>'+
+ '<button type="button" data-defaults>Reset load settings</button></details></div>'
+}
+function syncLoad(panel){
+ const field=k=>panel.querySelector('[data-load='+k+']')
+ const cpu=field('device').value==='cpu',scratch=panel.querySelector('.hf-options').hidden
+ panel.querySelector('[data-gpu]').hidden=cpu
+ for(const el of panel.querySelectorAll('[data-load]'))el.disabled=!!el.closest('.hf-options[hidden],[data-gpu][hidden]')
+ panel.parentElement.querySelector('.load-fallback').hidden=scratch||cpu
+ const context=field('context')
+ for(const slider of panel.querySelectorAll('[data-slider]')){
+  const el=field(slider.dataset.slider)
+  if(el===context)slider.max=context.max||Math.max(32768,+context.value||0)
+  slider.value=el.value||slider.min
+ }
+ for(const chip of panel.querySelectorAll('[data-length]')){
+  chip.disabled=!!context.max&&+chip.dataset.length>+context.max
+  chip.setAttribute('aria-pressed',chip.dataset.length===context.value)
+ }
+ panel.querySelector('[data-overview]').textContent=[cpu?'CPU only':'Prefer GPU',scratch?'':Number(context.value).toLocaleString()+' context','Batch '+field('batch').value].filter(Boolean).join(' · ')
+}
 function readLoad(root,scratch=false){
  const settings={}
  for(const el of root.querySelectorAll('[data-load]')){
+  if(el.disabled)continue
   if(scratch&&el.closest('.hf-options'))continue
   if(!el.checkValidity()){
    el.closest('details').open=true
@@ -42,6 +60,7 @@ function clearPreview(panel){
  panel.plan=null
  panel.querySelector('.layer-preview').replaceChildren()
  panel.querySelector('[data-load=context]').removeAttribute('max')
+ syncLoad(panel)
 }
 function modelEstimate(m,node,cfg,cpu){
  const g=node.gpus?.[0],bytes=cpu||cfg.precision==='float32'?4:2
@@ -58,6 +77,28 @@ function modelEstimate(m,node,cfg,cpu){
 function bindPreview(root,source){
  const panel=root.querySelector('.load-options'),box=panel.querySelector('.layer-preview')
  panel.source=source
+ syncLoad(panel)
+ panel.addEventListener('invalid',()=>{panel.open=true},true)
+ panel.addEventListener('input',e=>{
+  const key=e.target.dataset.slider
+  if(key)panel.querySelector('[data-load='+key+']').value=key==='threads'&&e.target.value==='0'?'':e.target.value
+  syncLoad(panel)
+ })
+ panel.addEventListener('click',e=>{
+  if(e.target.dataset.length){
+   const input=panel.querySelector('[data-load=context]')
+   input.value=e.target.dataset.length
+   input.dispatchEvent(new Event('input',{bubbles:true}))
+  }
+  if(e.target.hasAttribute('data-defaults')){
+   for(const el of panel.querySelectorAll('[data-load]')){
+    if(el.tagName==='SELECT')el.selectedIndex=0
+    else el.value=el.defaultValue
+   }
+   panel.parentElement.querySelector('[data-fallback]').checked=false
+   clearPreview(panel)
+  }
+ })
  const button=panel.querySelector('[data-preview]')
  button.onclick=async()=>{
   if(demo)return
@@ -88,9 +129,12 @@ function bindPreview(root,source){
     const manual=mode.selectedIndex===1,counts=[],layout=[]
     const devices=rows.map((row,i)=>{
      const target=row.querySelector('select'),input=row.querySelector('input')
+     if(!target.disabled)target.manualIndex=target.selectedIndex
      target.disabled=!manual||value('device')==='cpu'||target.options.length===1
+     if(!target.disabled)target.selectedIndex=target.manualIndex??0
      input.disabled=!manual
      const cpu=value('device')==='cpu'||!nodes[i].gpus?.length||manual&&target.selectedIndex===1
+     if(target.disabled)target.selectedIndex=cpu?target.options.length-1:0
      counts.push(+input.value)
      layout.push({pin:nodes[i].pin,count:+input.value,cpu})
      return modelEstimate(meta,nodes[i],cfg,cpu)
@@ -134,8 +178,9 @@ function bindPreview(root,source){
     box.querySelector('[data-warning]').textContent=warning
     panel.plan={key,layout:manual?layout:undefined,total,layers:meta.layers}
    }
+   syncLoad(panel)
    panel.oninput=update
-   box.querySelector('[data-max]').onclick=()=>{context.value=context.max;update()}
+   box.querySelector('[data-max]').onclick=()=>{context.value=context.max;syncLoad(panel);update()}
    update()
   }catch(e){box.textContent=e.message}
   finally{button.disabled=false}
@@ -160,7 +205,7 @@ function chatSource(){
  const [repo,localRevision]=value.split('@')
  return {pins,repo,localRevision}
 }
-$('chatLoad').innerHTML=loadControls()
+$('chatLoad').innerHTML=loadControls(false,true)
 bindPreview($('chatLoad'),chatSource)
 function trainedOption(m,label,value){
  const option=new Option(label,value)
@@ -180,7 +225,7 @@ function populateNodes(){
  const panel=$('chatLoad').querySelector('details')
  const scratch=scratchSelected()
  $('chatLoad').querySelector('.hf-options').hidden=scratch
- $('chatCpu').parentElement.hidden=scratch
+ syncLoad(panel)
  const eligible=real.filter(n=>state(n)==='Idle'&&n.chatPipeline&&(!scratch||n.scratchChat))
  const html=eligible.map(n=>'<label class="pick"><input type="checkbox" value="'+esc(n.pin)+'" '+(chatSelection.has(n.pin)?'checked':'')+'>'+esc(n.name)+' · '+esc(n.gpus?.[0]?.name||'CPU')+' '+memoryLabel(n)+'</label>').join('')
  const markup=html||'<p>No compatible idle computers. Pair an updated agent in Cluster.</p>'
