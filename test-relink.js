@@ -17,7 +17,7 @@ for(const source of [fresh,script]){
 }
 assert(!linux.source().includes('RACK_RELINK'))
 assert(!script.includes(next.private))
-const setup=script.split("cat > setup-ai.cjs <<'RACK_FILE'\n")[1].split('\nRACK_FILE')[0]
+const setup=script.split("cat > setup-agent.cjs <<'RACK_FILE'\n")[1].split('\nRACK_FILE')[0]
 new (require('vm').Script)(setup)
 const transfer=setup.slice(setup.indexOf(';(function assignController'),setup.lastIndexOf('\n}'))
 let result

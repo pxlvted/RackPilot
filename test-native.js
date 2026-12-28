@@ -5,7 +5,7 @@ const {source,command}=require('./linux-command')
 const key=require('ssh2').utils.generateKeyPairSync('ed25519').public
 const root=fs.mkdtempSync(path.join(os.tmpdir(),'rack-native-'))
 const file=name=>path.join(root,name)
-const env={...process.env,RACK_HOME:root,HF_HUB_CACHE:file('hub'),AGENT_PORT:'0',NODE_PATH:path.resolve('node_modules')}
+const env={...process.env,RACK_HOME:root,AGENT_PORT:'0',NODE_PATH:path.resolve('node_modules')}
 async function boot(){
  fs.rmSync(file('agent-status'),{force:true})
  const child=spawn(process.execPath,['start-agent.cjs'],{cwd:root,env,windowsHide:true})
@@ -22,10 +22,10 @@ async function test(){
  assert.match(script,/apk add --no-cache netcat-openbsd/)
  assert.match(script,/supervisor=supervise-daemon/)
  assert.doesNotMatch(script,/docker (build|run|rm) /)
- assert(script.indexOf('CHECK_AI')>0&&script.indexOf('CHECK_AI')<script.indexOf('docker stop'))
+ assert(script.indexOf('docker inspect')>0&&script.indexOf('docker inspect')<script.indexOf('docker stop'))
  for(const [,name,data] of script.matchAll(/^cat > ([\w.-]+) <<'RACK_FILE'\n([\s\S]*?)\nRACK_FILE$/gm))
   fs.writeFileSync(file(name),data)
- const setup=()=>execFileSync(process.execPath,['setup-ai.cjs','--alpine'],{cwd:root,env,windowsHide:true,stdio:'pipe'})
+ const setup=()=>execFileSync(process.execPath,['setup-agent.cjs','--alpine'],{cwd:root,env,windowsHide:true,stdio:'pipe'})
  setup()
  assert.match(fs.readFileSync(file('start-agent.cjs'),'utf8'),/process.env.BIND='127.0.0.1'/)
  const host=fs.readFileSync(file('host'),'utf8')

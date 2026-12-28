@@ -1,23 +1,6 @@
-const {chromium}=require('playwright-core')
 const assert=require('node:assert/strict')
-const {spawn}=require('node:child_process')
-const {mkdtempSync,rmSync}=require('node:fs')
-const {tmpdir}=require('node:os')
-const {join}=require('node:path')
-const {once}=require('node:events')
-const {setTimeout:delay}=require('node:timers/promises')
 const G=2**30
-
-async function check(){
- const home=mkdtempSync(join(tmpdir(),'rack-update-'))
- const port=process.env.TEST_PORT||'39679'
- const server=spawn(process.execPath,['dashboard.js'],{cwd:__dirname,env:{...process.env,PORT:port,RACK_HOME:home},stdio:'inherit'})
- const exited=once(server,'exit')
- let browser
- try{
-  browser=await chromium.launch({channel:'msedge',headless:true})
-  const page=await browser.newPage()
-  page.setDefaultTimeout(6000)
+require('./test-ui-helper')('39679',async (page,origin)=>{
   const errors=[]
   page.on('pageerror',e=>errors.push(e.message))
   const worker={name:'Test node',pin:'test',online:true,host:'test',cpu:20,total:16*G,used:4*G,gpus:[]}
@@ -36,7 +19,7 @@ async function check(){
    if(op==='updates:status')return send({active:false,items:starts?[{...worker,status:'Updated'},{name:'worker B',pin:'b',status:'Busy',detail:'Training <script>'}]:[]})
    return send({})
   })
-  await page.goto('http://127.0.0.1:'+port)
+  await page.goto(origin)
   const button=page.locator('#updateAll')
   await page.getByText('Try demo',{exact:true}).click()
   assert(await button.isDisabled())
@@ -56,13 +39,4 @@ async function check(){
   assert(await page.locator('#workerUpdates').isHidden())
   assert.deepEqual(errors,[])
   console.log('One-click updates, demo guard, progress and results passed')
- }finally{
-  server.kill()
-  await exited
-  await browser?.close()
-  rmSync(home,{recursive:true,force:true})
- }
-}
-check().catch(e=>{console.error(e);process.exitCode=1})
-
-
+}).catch(e=>{console.error(e);process.exitCode=1})

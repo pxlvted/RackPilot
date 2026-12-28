@@ -1,4 +1,4 @@
-function renderStorage(container,n,inventory){
+function renderStorage(container,n,inventory,notice=''){
  const drives=inventory.drives||[]
  const fmt=b=>Number.isFinite(b)?(b/2**30).toFixed(1)+' GiB':'Unknown'
  const state=inventory.storage
@@ -59,6 +59,7 @@ function renderStorage(container,n,inventory){
  const save=document.createElement('button'),message=document.createElement('p')
  save.type='button';save.className='primary';save.textContent='Save storage settings'
  message.setAttribute('role','status')
+ message.textContent=notice
  save.onclick=async()=>{
   const locations={}
   const legacy=state.locations.models
@@ -69,8 +70,7 @@ function renderStorage(container,n,inventory){
   save.disabled=true
   try{
    inventory.storage=await api('storage',{pin:n.pin,storage:{locations}})
-   renderStorage(container,n,inventory)
-   panel.querySelector('[role=status]').textContent='Saved. New jobs will use these folders.'
+   renderStorage(container,n,inventory,'Saved. New jobs will use these folders.')
   }catch(e){message.textContent=e.message;message.className='store-error';save.disabled=false}
  }
  panel.append(save,message)

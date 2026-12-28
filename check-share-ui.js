@@ -9,7 +9,7 @@ async function main(){
   await page.addScriptTag({path:'storage-ui.js'})
   await page.evaluate(()=>{
    window.esc=s=>String(s).replaceAll('<','&lt;')
-   const inventory={drives:[{path:'/',fs:'overlay',id:'root'},{path:'/worker',id:'worker'}],disks:[{device:'/dev/vdb',size:1000*2**30}],storage:{home:'/worker',locations:{models:{},data:{},cache:{},output:{}}}}
+   const inventory={drives:[{path:'/',fs:'overlay',id:'root'},{path:'/worker',id:'worker'}],disks:[{device:'/dev/vdb',size:1000*2**30}],storage:{home:'/worker',locations:{data:{},cache:{},output:{}}}}
    window.api=async(op,args)=>{
     if(!args.password)throw Error('Missing password')
     if(op==='drives:scan')return [{path:'/mnt/ssd',source:'/dev/vdb1',fs:'ext4',token:'test',mode:'mount',size:1000*2**30}]
@@ -25,11 +25,11 @@ async function main(){
   await pass.fill('fixture')
   page.once('dialog',d=>d.accept())
   await page.getByText('Mount and share drive').click()
-  for(const label of ['Model weights','Training data','Cache','Models and saves']){
+  for(const label of ['Job data','Temporary files','Job output']){
    await page.getByLabel(label+' drive').selectOption('ssd')
    assert.match(await page.getByLabel(label+' folder').inputValue(),/^Rackpilot\//)
   }
-  console.log('Host scan, password clearing, confirmation and four drive selectors passed')
+  console.log('Host scan, password clearing, confirmation and three drive selectors passed')
  }finally{await browser.close()}
 }
 main().catch(e=>{console.error(e);process.exitCode=1})
