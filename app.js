@@ -5,7 +5,7 @@ const $=id=>document.getElementById(id),dialog=document.querySelector('dialog'),
 }
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const icon=name=>'<i data-lucide="'+name+'"></i>',gb=2**30
-let real=[],demo=false,page='Cluster',socket,term,poll,historyData=[],ready=false
+let real=[],demo=false,page='Cluster',socket,term,poll,ready=false
 const samples=['Atlas','Nova','Orion','Vega','Titan','Echo'].map((name,i)=>({
  name,pin:String(i),host:'192.168.1.'+(41+i),online:i!==5,platform:i===2?'Windows':'Linux',
  cpu:[64,42,9,78,5,0][i],total:64*gb,used:[46,32,8,49,5,0][i]*gb,
@@ -55,6 +55,7 @@ function card(n){
  const info=[n.platform,n.total?Math.round(n.total/gb)+' GB RAM':'',run?n.job.name:''].filter(Boolean).join(' / ')
  return `<article data-id="${esc(n.pin)}">
   <div class="identity">
+   <input type="checkbox" class="pickHost" aria-label="Select ${esc(n.name)}">
    <button class="star" data-action="star" aria-label="Star ${esc(n.name)}" aria-pressed="${starred(n.pin)}">${icon('star')}</button>
    <button class="machine" data-action="more" title="${esc(info||n.name)}"><b>${esc(n.name)}</b><span>${esc(n.host)}</span></button>
   </div>
@@ -100,7 +101,10 @@ function matchesFilter(n,filter){
   case 'All states':return true
   case 'Starred':return starred(n.pin)
   case 'Needs attention':return !!problem(n)
-  case 'Online':return n.online&&!n.delayed
+  case 'Online':return n.online&&!n.delayed&&!n.checking
+  case 'Healthy':return matchesFilter(n,'Online')&&!problem(n)
+  case 'Warning':return matchesFilter(n,'Online')&&!!problem(n)
+  case 'Waiting':return n.delayed||n.checking
   case 'Offline':return !n.online&&!n.checking
   case 'Delayed':return n.delayed
   default:return !n.delayed&&state(n)===filter
@@ -108,19 +112,13 @@ function matchesFilter(n,filter){
 }
 function visibleNodes(all){
  const query=$('search').value.trim().toLowerCase()
- const matches=all.filter(n=>(page!=='Workloads'||(n.job&&(n.job.running||n.job.exit!==0||includeFinished||!n.online)))&&(page!=='Terminal'||demo||n.tunnel)&&
+ const matches=all.filter(n=>inGroup(n)&&(page!=='Workloads'||(n.job&&(n.job.running||n.job.exit!==0||includeFinished||!n.online)))&&(page!=='Terminal'||demo||n.tunnel)&&
   [n.name,n.host,n.platform,...(n.gpus||[]).map(g=>g.name),page==='Workloads'?n.job.name:''].join(' ').toLowerCase().includes(query)&&
   matchesFilter(n,$('filter').value))
  return sortServers(matches)
 }
 function render(record=false){
  const all=demo?samples:real,on=all.filter(n=>n.online&&!n.delayed),jobs=on.filter(n=>n.job?.running)
- const cpu=on.filter(n=>Number.isFinite(n.cpu))
- const avg=cpu.length?Math.round(cpu.reduce((sum,n)=>sum+n.cpu,0)/cpu.length):null
- const memory=on.filter(n=>Number.isFinite(n.used)&&n.total>0)
- const ram=memory.length?Math.round(100*memory.reduce((sum,n)=>sum+n.used,0)/memory.reduce((sum,n)=>sum+n.total,0)):null
- const values=[on.length,jobs.length,avg,ram]
- if(record){if(demo&&!historyData.length)historyData=demoHistory();historyData.push(values);historyData=historyData.slice(-24)}
  if(record)observeFleet(all)
  drawMonitor(all,record)
  displayConnection()
@@ -128,7 +126,7 @@ function render(record=false){
  $('views').hidden=page!=='Cluster'||!all.length
  updateWorkspace(all,jobs.length)
  $('add').hidden=demo||page!=='Cluster'||(!all.length&&ready)
- $('title').textContent=page==='Cluster'?'Server overview':page==='Workloads'?'Jobs':page
+ $('title').textContent=page==='Cluster'?'Server fleet':page==='Workloads'?'Jobs':page
  document.title='Rackpilot - '+$('title').textContent
  document.body.dataset.page=page
  document.body.classList.toggle('demo',demo)
@@ -136,43 +134,40 @@ function render(record=false){
   Cluster:'',Events:'The last 200 changes observed in this tab. History resets on reload or when switching modes.',Workloads:'Review the latest job on each server, inspect output and stop running commands.',
   Terminal:'Open a host shell using the saved SSH login, even when the worker is offline.',
  }[page]
- $('stats').hidden=page!=='Cluster'||!all.length
- if(record||!$('stats').hidden&&!$('stats').childElementCount)$('stats').innerHTML=['Servers online','Active jobs','Average CPU','Memory usage'].map((label,i)=>{
- let points=historyData.map(row=>row[i]||0)
- const max=Math.max(...points,1),low=Math.min(...points),range=max-low||1
- return `<div class="stat"><div class="row" style="justify-content:flex-start">${icon(['server','boxes','cpu','memory-stick'][i])}${label}</div><b>${values[i]??'—'}<em>${[' / '+all.length,'',avg===null?'':'%',ram===null?'':'%'][i]}</em></b>${points.length>1?`<svg class="spark" viewBox="0 0 100 40" preserveAspectRatio="none"><polyline fill="none" stroke="currentColor" stroke-linejoin="round" vector-effect="non-scaling-stroke" stroke-width="1.6" points="${points.map((p,j)=>j*100/(points.length-1)+','+(35-28*(p-low)/range)).join(' ')}"/></svg>`:''}</div>`
- }).join('')
-
+ drawFleet(all,record)
  $('timeline').hidden=page!=='Events'
  $('inventory').hidden=page==='Events'
  if(page==='Events'){
-  document.querySelector('main>.toolbar').hidden=true
+  document.querySelector('#sheet>.toolbar').hidden=true
   drawEvents();icons();return
  }
  const query=$('search').value.trim().toLowerCase()
- const filtered=!!query||!!$('filter').selectedIndex
+ const filtered=(page==='Cluster'&&!!$('group').value)||!!query||!!$('filter').selectedIndex
  $('resetFilters').hidden=!filtered
  $('search').setAttribute('aria-label',page==='Workloads'?'Search jobs and servers':'Search servers')
- $('search').placeholder=page==='Workloads'?'Find job or node…':'Find server or IP…'
+ $('search').placeholder=page==='Workloads'?'Find job or server…':'Find server or IP…'
  const finished=all.filter(n=>n.online&&n.job?.exit===0&&!n.job.running).length
  $('finished').hidden=page!=='Workloads'||!finished
  $('finished').textContent=(includeFinished?'Hide':'Show')+' finished ('+finished+')'
  $('finished').setAttribute('aria-pressed',String(includeFinished))
  const list=visibleNodes(all)
  const rows=paginate(list)
+ updateSelection(rows)
  $('section').innerHTML=(page==='Workloads'?'Server jobs':page==='Terminal'?'SSH hosts':'Servers')+' <span>'+list.length+'</span>'
  const grid=$('grid')
- document.querySelector('main>.toolbar').hidden=grid.hidden||!all.length||(page==='Workloads'&&!filtered&&!all.some(n=>n.job))
+ document.querySelector('#sheet>.toolbar').hidden=grid.hidden||!all.length||(page==='Workloads'&&!filtered&&!all.some(n=>n.job))
  if(grid.hidden)return
  if(!list.length){
   if(!ready&&!demo){
    icons();grid.innerHTML='<div class="empty"><h2>'+(listFailed?'Node status unavailable':'Loading nodes…')+'</h2></div>'
    return
   }
-  const pair=!all.length&&can('nodes')
-  const title=!all.length?(pair?'Connect your first server':'No nodes connected'):filtered?'No results':page==='Workloads'?'No active node jobs':'No SSH hosts'
-  const hint=pair?'Link a Linux host over SSH to monitor resources, run jobs and open a terminal.':!all.length?'Ask an administrator to add a node.':filtered?'Clear the filters to see all available results.':page==='Workloads'?finished&&!includeFinished?'Choose Show finished to review recent logs.':'Start a job from Overview.':can('nodes')?'Use Add server to link a server over SSH.':'Ask an administrator to link a server over SSH.'
-  grid.innerHTML=`<div class="empty">${icon('server')}<h2>${title}</h2><p>${hint}</p><div class="row">${pair?'<button class="primary" data-action="pair">Add server</button>':''}${!all.length?'<button data-action="demo">Explore demo</button>':''}</div></div>`
+  if(!all.length){
+   onboarding(grid,can('nodes'));icons();return
+  }
+  const title=filtered?'No matches':page==='Workloads'?'No active jobs':'No SSH hosts'
+  const hint=filtered?'Clear filters to show all results.':page==='Workloads'?finished&&!includeFinished?'Choose Show finished to review recent logs.':'Start a job from Servers.':can('nodes')?'Use Add server to link a server over SSH.':'Ask an administrator to link a server over SSH.'
+  grid.innerHTML=`<div class="empty">${icon('server')}<h2>${title}</h2><p>${hint}</p></div>`
   icons();return
  }
  // Keep unchanged controls mounted while readings update.
@@ -190,6 +185,7 @@ function render(record=false){
   }
   if(page==='Cluster'){
    readings(el,n)
+   el.querySelector(".pickHost").checked=chosen.has(n.pin)
   }
   if(grid.children[i]!==el)grid.insertBefore(el,grid.children[i]||null)
  })
@@ -212,7 +208,7 @@ async function refresh(){
  if(request!==listRequest)return
  listFailed=false
  real=nodes
- if(!ready&&!real.length&&localStorage.mode==='demo')demo=true
+ if(!ready&&!real.length&&localStorage.mode==='demo'){demo=true;resetFleet()}
  ready=true
  render(true)
 }
@@ -221,9 +217,8 @@ $('retryConnection').onclick=async e=>{
  button.disabled=true
  try{await refresh()}finally{button.disabled=false}
 }
-function demoHistory(){return Array.from({length:16},(_,i)=>[3+Math.floor(i/7),1+Math.floor(i/6),45+Math.sin(i)*10+i,31+i])}
 function switchMode(d){
- includeFinished=false;demo=d;localStorage.mode=d?'demo':'live';historyData=[];$('stats').replaceChildren();$('search').value='';$('filter').selectedIndex=0
+ includeFinished=false;demo=d;localStorage.mode=d?'demo':'live';resetFleet();$('search').value='';$('filter').selectedIndex=0
 
  resetMonitor();resetEvents();filters.clear()
  navigate('Cluster',true)
@@ -273,7 +268,7 @@ function navigate(name,push=false){
 tabs.forEach(b=>b.onclick=()=>navigate(b.dataset.page,true))
 window.addEventListener('hashchange',()=>navigate(location.hash.slice(1)))
 $('resetFilters').onclick=()=>{
- $('search').value='';$('filter').selectedIndex=0;offset=0
+ $('search').value='';$('filter').selectedIndex=0;$('group').value='';offset=0
  render();$('search').focus()
 }
 document.addEventListener('click',e=>{
@@ -356,10 +351,10 @@ async function tick(){
  if(document.hidden)return
  try{
   await refresh()
- }finally{refreshTimer=setTimeout(tick,6000)}
+ }finally{refreshTimer=setTimeout(tick,Number($('period').value)*1000)}
 }
 document.addEventListener('visibilitychange',tick)
-refreshTimer=setTimeout(tick,6000)
+refreshTimer=setTimeout(tick,Number($('period').value)*1000)
 
 function addNode(){
  modal('Install and link via SSH','','Install and link')

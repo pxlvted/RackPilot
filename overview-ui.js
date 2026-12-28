@@ -40,8 +40,8 @@ function showOverview(n,onLogs,initial='overview'){
   const GPU=cards.filter(g=>valid(g.busy))
   const avg=GPU.length?GPU.reduce((t,g)=>t+g.busy,0)/GPU.length:null
   const text=live.job?.running?live.job.name:live.online?'Idle':'Offline'
-  const meters=gauge('CPU',c.load,valid(c.cores)?c.cores+' logical CPUs':c.brand,'#82bafa')+
-   gauge('Memory',ratio(m.used,m.total),valid(m.used)&&valid(m.total)?size(m.used)+' / '+size(m.total):null,'#b9a2ff')+
+  const meters=gauge('CPU',c.load,valid(c.cores)?c.cores+' logical CPUs':c.brand,'#007f73')+
+   gauge('Memory',ratio(m.used,m.total),valid(m.used)&&valid(m.total)?size(m.used)+' / '+size(m.total):null,'#4369b1')+
    gauge('GPU',avg,cards.length===1?cards[0].name:cards.length?cards.length+' devices':'No GPU reported','var(--green)')
   const overview=panel('System',[
    ['Hostname',s.hostname||n.hostname||n.name],['Operating system',[s.distro||s.platform||n.platform,s.release].filter(Boolean).join(' ')],

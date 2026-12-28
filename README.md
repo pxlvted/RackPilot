@@ -26,9 +26,11 @@ API clients must POST JSON with the exact dashboard Origin, sign in with `auth:l
 
 ## Server monitoring and jobs
 
-Overview shows server availability, active jobs, average CPU across reporting servers and memory usage weighted by capacity. The dashboard polls every six seconds while the tab is visible. Table rows and cards show uptime and utilization for CPU, RAM and the first reported filesystem. Open Details for hardware, network interfaces and mounted volumes. Use Try demo to explore simulated servers.
+**Servers** opens the inventory. The fleet health chart counts online servers with no active warning as healthy. Click a category to filter the list. Refresh runs every six seconds by default while the tab is visible. The interval menu offers 6, 15, 30 and 60 seconds. Table rows and cards show uptime and utilization for CPU, RAM and the first reported filesystem. Open Details for hardware, network interfaces and mounted volumes. Use Try demo to explore simulated servers.
 
-Press **Ctrl+K** or **Cmd+K** to open a page, find a server or open SSH. Press **/** to focus the current search. Star important servers and filter by status or sort by usage. The list shows 36 servers per page. Stars and thresholds are browser preferences for the signed-in account.
+Press **Ctrl+K** or **Cmd+K** to open a page, find a server or open SSH. Press **/** to focus the current search. Star important servers and filter by status or sort by usage. The list shows 36 servers per page. Click a column heading to sort and click again to reverse it. Compact rows hide addresses in list view.
+
+Select two to four servers and choose **Compare** to see current readings, peak usage, available memory and job names side by side. Selections can span pages. **Save group** stores a named selection. Choose it in **All servers** or use the pencil to edit or delete it. Groups filter the inventory only. Fleet health, charts, jobs and worker updates retain their usual scope. Group names, membership, stars, refresh interval, density and alert thresholds are stored in this browser for the signed-in account. Demo groups are separate from live groups.
 
 **Resource usage** keeps up to ten minutes of samples in the current tab. Choose an individual server or use the combined view. Disk is the average of reporting hosts' first filesystems. Inspect readings with the pointer or the arrow keys. Delayed hosts have no current readings. Adjust warning percentages in **Needs attention**. Select the count to see every affected host.
 

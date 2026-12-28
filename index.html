@@ -12,53 +12,30 @@
 <link rel="stylesheet" href="/monitor.css">
 </head>
 <body>
-<header>
-<strong><i data-lucide="layers-3"></i>Rackpilot</strong>
+<header><div class="mast">
+<strong><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M1 5h30l-4 6H1zm0 9h24l-4 6H1zm0 9h18l-4 6H1z"/></svg>Rackpilot</strong>
 <nav aria-label="Workspace">
 <small>Workspace</small>
-<button class="active" data-page="Cluster"><i data-lucide="layout-dashboard"></i>Overview</button>
+<button class="active" data-page="Cluster"><i data-lucide="layout-dashboard"></i>Servers</button>
 <button data-page="Workloads"><i data-lucide="workflow"></i>Jobs<span id="jobCount"></span></button>
 <button data-page="Events"><i data-lucide="history"></i>Events</button>
 <button data-page="Terminal"><i data-lucide="square-terminal"></i>Terminal</button>
 </nav>
-<section id="shortcuts">
-<small>Quick filters</small>
-<button data-filter="Starred"><i data-lucide="star"></i>Starred<span></span></button>
-<button data-filter="Needs attention"><i data-lucide="bell"></i>Alerts<span></span></button>
-<button data-filter="Offline"><i data-lucide="unplug"></i>Offline<span></span></button>
-</section>
-<div class="spacer"></div>
+<button id="jump" aria-keyshortcuts="Control+k Meta+k" aria-label="Quick search"><i data-lucide="search"></i><span>Quick search</span><kbd>Ctrl K</kbd></button>
 <button id="toggle"></button>
 <details id="userMenu">
 <summary aria-label="Account menu"><i data-lucide="user-round"></i><span>Account</span><i data-lucide="chevrons-up-down"></i></summary>
 <div><button id="accounts" hidden>Accounts</button><button id="logout">Sign out</button></div></details>
-</header>
+</div></header>
 <main>
-<div id="top">
-<div class="crumb"><i data-lucide="panels-top-left"></i>Infrastructure<i data-lucide="chevron-right"></i><b id="crumb"></b></div>
-<button id="jump" aria-keyshortcuts="Control+k Meta+k" aria-label="Quick search"><i data-lucide="search"></i><span>Quick search</span><kbd>Ctrl K</kbd></button>
-<button id="sync" title="Refresh status" aria-label="Refresh status"><i data-lucide="refresh-cw"></i></button>
+<section class="heading"><div><h1 id="title">Server fleet</h1><div class="stamp"><small id="mode"></small><time id="fresh"></time></div><p id="intro"></p></div>
+<div class="row"><button id="sync" title="Refresh status" aria-label="Refresh status"><i data-lucide="refresh-cw"></i></button>
 <button id="snapshot" title="Download status as JSON" aria-label="Download status as JSON"><i data-lucide="download"></i></button>
-</div>
-<section class="heading">
-<div><h1 id="title">Server overview</h1><small id="mode"></small><p id="intro"></p></div>
-<div class="row"><button id="add" class="primary"><i data-lucide="plus"></i>Add server</button></div>
-</section>
+<select id="period" aria-label="Auto refresh interval"><option value="6">Every 6s</option><option value="15">Every 15s</option><option value="30">Every 30s</option><option value="60">Every 60s</option></select>
+<button id="add" class="primary"><i data-lucide="plus"></i>Add server</button></div></section>
 <div id=connectionNotice hidden>
 <span id=connectionText role=status></span>
 <button id=retryConnection>Retry now</button></div>
-<div id="stats"></div>
-<section id="monitor" hidden>
- <div class="trends">
-  <div class="panelHead"><h2>Resource usage</h2><select id="scope" aria-label="Chart server"></select></div>
-  <div id="legend"><span>CPU</span><span>Memory</span><span>Disk</span><time id="sampleTime"></time></div>
-  <div id="plot" tabindex="0" role="img" aria-label="Usage over time. Use arrow keys to inspect readings."></div>
- </div>
- <div class="alerts">
-  <div class="panelHead"><h2>Needs attention <button id="count" aria-label="Show all affected servers"></button></h2><button id="thresholds" title="Alert thresholds" aria-label="Alert thresholds"><i data-lucide="sliders-horizontal"></i></button></div>
-  <div id="incidents"></div>
- </div>
-</section>
 <section id="timeline" hidden>
 <div class="toolbar"><h2>Recent events</h2>
 <input id="eventQuery" type="search" aria-label="Search events" placeholder="Search events">
@@ -66,6 +43,18 @@
 <button id="saveEvents">Export JSON</button></div>
 <div id="eventRows"></div>
 </section>
+
+<div id="desk">
+<div id="work">
+<div id="sheet">
+<div id="tools" hidden><div class="groupControls"><select id="group" aria-label="Server group"><option value="">All servers</option></select><button id="editGroup" title="Edit saved group" aria-label="Edit saved group" hidden><i data-lucide="pencil"></i></button></div><section id="shortcuts">
+
+<button data-filter="Starred"><i data-lucide="star"></i>Starred<span></span></button>
+<button data-filter="Needs attention"><i data-lucide="bell"></i>Alerts<span></span></button>
+<button data-filter="Offline"><i data-lucide="unplug"></i>Offline<span></span></button>
+</section>
+
+<button id="density" aria-pressed="false" title="Compact rows" aria-label="Compact rows"><i data-lucide="list-collapse"></i></button></div>
 <section class="toolbar">
 <h2 id="section"></h2>
 <button id="finished" aria-pressed="false" hidden>Show finished</button>
@@ -73,24 +62,41 @@
 <select id="filter" aria-label="Status">
 <option>All states</option>
 <option>Starred</option><option>Needs attention</option>
-<option>Online</option>
+<option>Online</option><option>Healthy</option><option>Warning</option><option>Waiting</option>
 <option>Running</option>
 <option>Idle</option>
 <option>Delayed</option>
 <option>Offline</option></select>
 <select id="sort" aria-label="Sort servers">
-<option value="">Default order</option><option value="name">Name A-Z</option><option value="cpu">Highest CPU</option><option value="ram">Highest RAM</option><option value="disk">Highest disk</option><option value="uptime">Longest uptime</option></select>
+<option value="">Default order</option><option value="name">Name A-Z</option><option value="cpu">Highest CPU</option><option value="ram">Highest RAM</option><option value="disk">Highest disk</option><option value="uptime">Longest uptime</option>
+<option value="name-reverse">Name Z-A</option><option value="cpu-reverse">Lowest CPU</option><option value="ram-reverse">Lowest RAM</option><option value="disk-reverse">Lowest disk</option><option value="uptime-reverse">Shortest uptime</option></select>
 <button id="resetFilters" hidden>Clear filters</button>
 <div id="views" role="group" aria-label="Node layout">
 <button aria-label="Card view" title="Card view" aria-pressed="true">
 <i data-lucide="layout-grid"></i></button>
 <button aria-label="List view" title="List view" aria-pressed="false">
 <i data-lucide="list"></i></button></div></section>
+<div id="selection" hidden><b></b><button id="compare">Compare</button><button id="saveGroup">Save group</button><button id="clearSelection" aria-label="Clear selection"><i data-lucide="x"></i></button></div>
 <div id="inventory">
-<div id="columns" hidden><span>Server</span><span>Status</span><span>CPU</span><span>Memory</span><span title="First reported filesystem">Disk</span><span>Uptime</span><span>Actions</span></div>
+<div id="columns" hidden><span><input type="checkbox" id="selectPage" aria-label="Select visible servers"><button data-sort="name">Server</button></span><span>Status</span><span><button data-sort="cpu">CPU</button></span><span><button data-sort="ram">Memory</button></span><span title="First reported filesystem"><button data-sort="disk">Disk</button></span><span><button data-sort="uptime">Uptime</button></span><span>Actions</span></div>
 <div id="grid"></div>
 <div id="pager" hidden><span></span><button id="backPage">Previous</button><button id="nextPage">Next</button></div>
 </div>
+</div>
+<section id="monitor" hidden><div class="trends">
+  <div class="panelHead"><h2>Resource usage</h2><select id="scope" aria-label="Chart server"></select></div>
+  <div id="legend"><span>CPU</span><span>Memory</span><span>Disk</span><time id="sampleTime"></time></div>
+  <div id="plot" tabindex="0" role="img" aria-label="Usage over time. Use arrow keys to inspect readings."></div>
+ </div>
+ </section></div>
+<aside id="insights" hidden>
+<div id="stats"></div><div class="alerts">
+  <div class="panelHead"><h2>Needs attention <button id="count" aria-label="Show all affected servers"></button></h2><button id="thresholds" title="Alert thresholds" aria-label="Alert thresholds"><i data-lucide="sliders-horizontal"></i></button></div>
+  <div id="incidents"></div>
+ </div>
+
+<section id="activity"><div class="panelHead"><h2>Recent events</h2><button id="seeEvents">View all <i data-lucide="arrow-up-right"></i></button></div><div id="latest"></div></section>
+</aside></div>
 </main>
 <dialog aria-labelledby="modalTitle">
 <form id="form">
@@ -108,6 +114,7 @@
 <script src="/app.js"></script>
 <script src="/monitor.js"></script>
 <script src="/workspace.js"></script>
+<script src="/fleet.js"></script>
 <script src="/storage-ui.js"></script>
 <script src="/overview-ui.js"></script>
 <script src="/update-ui.js"></script>

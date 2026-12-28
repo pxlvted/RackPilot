@@ -32,7 +32,7 @@ function paginate(rows){
 function changePage(direction){
  offset+=direction*batchSize
  render()
- document.querySelector('main>.toolbar').scrollIntoView({block:'start'})
+ document.querySelector('#sheet>.toolbar').scrollIntoView({block:'start'})
 }
 $('backPage').onclick=()=>changePage(-1)
 $('nextPage').onclick=()=>changePage(1)
@@ -42,14 +42,14 @@ for(const b of shortcuts)b.onclick=()=>{
  const clear=page==='Cluster'&&$('filter').value===b.dataset.filter
  if(page!=='Cluster')navigate('Cluster',true)
  $('search').value=''
+ $('group').value=''
  if(clear)$('filter').selectedIndex=0
  else $('filter').value=b.dataset.filter
  offset=0
  render()
- document.querySelector('main>.toolbar').scrollIntoView({block:'nearest'})
+ document.querySelector('#sheet>.toolbar').scrollIntoView({block:'nearest'})
 }
 function updateWorkspace(all,count){
- $('crumb').textContent=page==='Cluster'?'Overview':page==='Workloads'?'Jobs':page
  $('jobCount').textContent=count||''
  $('shortcuts').hidden=!all.length
  $('snapshot').hidden=!all.length
@@ -62,7 +62,7 @@ function updateWorkspace(all,count){
 function quickSearch(){
  if(dialog.open)return
  const entries=tabs.filter(b=>getComputedStyle(b).display!=='none').map(b=>({
-  label:({Cluster:'Overview',Workloads:'Jobs',Terminal:'Terminal',Events:'Events'})[b.dataset.page],
+  label:({Cluster:'Servers',Workloads:'Jobs',Terminal:'Terminal',Events:'Events'})[b.dataset.page],
   hint:'Go to page',run:()=>navigate(b.dataset.page,true)
  }))
  for(const n of demo?samples:real){

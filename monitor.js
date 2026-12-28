@@ -1,5 +1,5 @@
 // Only keep readings in this tab. Never retain login details or command output.
-const seriesNames=['CPU','Memory','Disk'],colors=['#9890ff','#47d7bf','#64b3ff']
+const seriesNames=['CPU','Memory','Disk'],colors=['#007f73','#4369b1','#b66a2b']
 const thresholdKey='rack.limits.'+account.name
 let limits=[90,90,85],points=[],inspection=null
 try{
@@ -18,13 +18,35 @@ function problem(n){
  return warnings.join(' / ')
 }
 function sortServers(rows){
- const key=$('sort').value
+ const [key,order]=$('sort').value.split('-')
  if(!key)return rows
- if(key==='name')return rows.sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}))
- const score=n=>key==='uptime'?(n.online?n.uptime??-1:-1):usage(n)[['cpu','ram','disk'].indexOf(key)]??-1
- return rows.sort((a,b)=>score(b)-score(a))
+ if(key==='name')return rows.sort((a,b)=>(order?-1:1)*a.name.localeCompare(b.name,undefined,{numeric:true}))
+ const index=['cpu','ram','disk'].indexOf(key)
+ const scores=new Map(rows.map(n=>[n,key==='uptime'?(n.online&&!n.delayed?n.uptime:null):usage(n)[index]]))
+ return rows.sort((a,b)=>{
+  const x=scores.get(a),y=scores.get(b)
+  if(x==null||y==null)return Number(x==null)-Number(y==null)
+  return order?x-y:y-x
+ })
 }
-$('sort').onchange=()=>{offset=0;render()}
+$('sort').onchange=()=>{
+ offset=0
+ const [key,reverse]=$('sort').value.split('-')
+ for(const b of document.querySelectorAll('[data-sort]')){
+  const active=b.dataset.sort===key
+  const ascending=(key==='name')!==!!reverse
+  b.setAttribute('aria-pressed',String(active))
+  b.title=active?(ascending?'Ascending':'Descending')+' / click to reverse':'Sort by '+b.textContent
+  b.dataset.direction=active?(ascending?'up':'down'):''
+ }
+ render()
+}
+$('columns').onclick=e=>{
+ const key=e.target.closest('[data-sort]')?.dataset.sort
+ if(!key)return
+ $('sort').value=$('sort').value===key?key+'-reverse':key
+ $('sort').onchange()
+}
 $('sync').onclick=async()=>{
  $('sync').disabled=true
  try{await refresh()}finally{$('sync').disabled=false}
@@ -43,7 +65,7 @@ function downloadText(filename,text,type){
  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
 }
 $('count').onclick=()=>{
- $('search').value='';$('filter').value='Needs attention';offset=0
+ $('group').value='';$('search').value='';$('filter').value='Needs attention';offset=0
  render();$('section').scrollIntoView({block:'nearest'})
 }
 $('thresholds').onclick=()=>modal('Alert thresholds','<p>Flag usage at or above these percentages. Disk usage covers the first reported filesystem. Settings apply in this browser.</p>'+seriesNames.map((s,i)=>'<label>'+s+' (%)<input id="limit'+i+'" type="number" min="1" max="100" required value="'+limits[i]+'"></label>').join(''),'Save thresholds',async()=>{
@@ -65,7 +87,7 @@ function sampleFleet(all,time,step=0){
   const weight=n=>i===1?n.total:1
   return data.length?Math.round(data.reduce((sum,n)=>sum+rows.get(n.pin)[i]*weight(n),0)/data.reduce((sum,n)=>sum+weight(n),0)):null
  }))
- return {time,rows}
+ return {time,rows,interval:Number($('period').value)}
 }
 function drawMonitor(all,record){
  if(record){
@@ -129,7 +151,7 @@ function drawPlot(){
   points.forEach((p,i)=>{
    const v=data[i][k]
    if(v==null)return
-   const move=i===0||data[i-1][k]==null||p.time-points[i-1].time>18000
+   const move=i===0||data[i-1][k]==null||p.time-points[i-1].time>Math.max(p.interval,points[i-1].interval)*1500+3000
    path+=(move?'M':'L')+x(p)+','+(100-v)+' '
   })
   return '<path stroke="'+color+'" d="'+path+'"/>'

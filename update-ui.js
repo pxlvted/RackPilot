@@ -11,7 +11,7 @@
  panel.setAttribute('aria-label','Worker updates')
  panel.hidden=true
  panel.innerHTML='<div class="row"><b role="status"></b><button type="button">Dismiss</button></div><progress aria-label="Updating workers"></progress><ul></ul>'
- $('stats').before(panel)
+ $('desk').before(panel)
  const summary=panel.querySelector('b'),dismiss=panel.querySelector('button')
  const progress=panel.querySelector('progress'),list=panel.querySelector('ul')
  let dismissTimer,busy=false,visible=false,loaded=false,timer
