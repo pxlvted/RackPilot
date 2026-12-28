@@ -112,3 +112,32 @@ In the live dashboard, click **Update all workers**. The dashboard sends its pac
 - **Failed** means the dashboard could not verify the update. Check the details, worker logs and write access to the launcher. The legacy job runner also needs Node on PATH and accessible storage folders.
 - The updater recognizes Rackpilot's Linux systemd, OpenRC and legacy Alpine Docker launchers and manual node join-cluster.js or join-cluster.cjs on Windows and Linux. Custom launchers may require manual maintenance. The update replaces the worker program, including bundled Node modules. Pairing, storage configuration and installed runtimes are retained. Host service changes and new container mounts still require host setup.
 - For development, run `npm run build` after worker changes to rebuild the version, update payload and standalone installer together.
+
+## Operations
+
+Sign in as an administrator and open **Operations** in the live fleet toolbar. Pick a server in the header. The workspace is hidden in demo mode. The controller collects readings while the dashboard is closed. No worker upgrade is needed for these tools.
+
+- **Overview** shows fleet averages and totals. Drag, resize or hide widgets and save named layouts in this browser. Manage comma-separated tags under **Power & SMART** and use the group selector on Overview or Map.
+- **History** compares two servers over one hour to 90 days. SQLite stores one sample per minute in the controller profile. Long windows display bucket averages. Missing sensor readings and delayed probes can leave gaps. Disk usage comes from the worker's first filesystem and GPU readings use the busiest or hottest GPU. Network rates are the highest interface rates reported by each worker.
+- **Map** shows controller links, health, recent host traffic and jobs. Choose a server for history or request running services through SSH. This represents Rackpilot connections and does not discover physical switches or network routes.
+- **Alerts** controls thresholds, external delivery tests, manual maintenance, energy tariff and daily reporting. Offline and resource alerts resolve when fresh readings recover. Maintenance suppresses outbound transitions and scheduled commands. Review active alerts before ending maintenance.
+- **Power & SMART** uses configured idle and peak wattage to estimate power from CPU utilization. Energy sums one minute per recorded sample. Cost uses your configured price per kWh in your own currency. Wake-on-LAN requires a configured MAC address, supported hardware and a reachable local broadcast domain. Sending a packet does not confirm power-on. SMART requires smartmontools and device access. Hourly checks are optional.
+- **Services**, **Docker**, **Files** and **Logs** use the SSH login saved through Terminal. They inherit its permissions. There is no automatic privilege elevation. Services and logs require systemd and journalctl. Docker needs the CLI, daemon access and the Compose plugin for deployments. Deploy uses an existing remote Compose file. Review it before deployment.
+- **Files** uses SFTP. Browse up to 2,000 entries per directory. Transfer, copy between hosts or edit UTF-8 files up to 2 MiB each. Copy uses controller memory. Save replaces a regular file through the OpenSSH rename extension after a size and modification-time check. Replacement can change metadata such as ownership, ACLs and hard links. Keep backups. Compression runs tar on the host.
+- **Logs** fetches up to 60 recent journal entries per selected host, subject to the SSH output cap of 12,000 characters per command. Live tail polls every ten seconds while open. Search and filter up to 1,000 combined entries. Review for secrets before choosing AI diagnosis.
+- **Automation** stores command snippets, timed commands, maintenance windows and alert-triggered recovery. Supply an existing backup or update script as the command. The first run uses the browser's local date and time. Intervals are in minutes. The controller checks every 15 seconds and runs overdue tasks once on return. Recovery can repeat while an alert persists. Use idempotent commands and allow enough time between retries. SSH tasks can time out after ten minutes and a remote process may continue. Review results in Audit. Remove schedules to stop future runs.
+- **Reports** sends server names, current telemetry, active alerts and daily aggregates to the configured Assistant provider. Daily reporting defaults to off. Use 0–23 for the controller-local hour or −1 to disable it. The latest 14 reports stay in the controller profile. Provider fees may apply.
+- **Audit** displays the newest 300 events. The controller retains 90 days of samples and events in `operations.sqlite`. These include account names, operation names, targets, scheduler labels and outcomes. Command contents and terminal keystrokes are excluded. Scheduled commands, snippets, settings and generated reports are stored in `operations.json`. Keep secrets out of commands and job names. Protect the profile and include it in backups.
+
+### Optional notification delivery
+
+Set the desired environment variables on the controller before launching Rackpilot. Leave them unset for dashboard-only alerts. Use **Alerts → Test delivery** to send a test message. Delivery uses HTTPS and includes server names and the alert condition. Check Audit for failures.
+
+| Channel | Environment variables |
+| --- | --- |
+| Generic JSON webhook | `RACK_WEBHOOK` receives a POST with a `message` field |
+| Discord | `RACK_DISCORD` contains the webhook URL |
+| Telegram | `RACK_TELEGRAM_TOKEN` and `RACK_TELEGRAM_CHAT` |
+| Email via Resend | `RACK_RESEND_KEY`, `RACK_EMAIL_FROM` and `RACK_EMAIL_TO` |
+
+Run `node tests/test-operations.js` and `node tests/check-operations-ui.js` from the project root for isolated checks with simulated hosts and notification delivery.

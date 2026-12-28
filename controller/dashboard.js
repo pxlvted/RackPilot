@@ -82,7 +82,9 @@ async function hostDrive(n,a){
   })
  }finally{if(attach)sharing=false}
 }
+const operations=require('./operations').create(nodes,workerStatus,api,n=>sharing||updates.locked(n.pin)||hostCommands.has(n.pin),hostCommands)
 async function api(a,user){
+ if(user?.admin&&a.op.startsWith('ops:'))return operations.handle(a,user)
  if(sharing&&['drives:share','updates:start','updates:restart','setup:start','remove','start','storage'].includes(a.op))throw Error('A worker is connecting storage. Try again shortly.')
  if(a.op?.startsWith('setup:'))return provision(a)
  if(a.op==='updates:status')return updates.status()
@@ -134,7 +136,7 @@ async function api(a,user){
  }
  if(a.op==='drives:scan'||a.op==='drives:share')return hostDrive(n,a)
  if(['remove','start','stop'].includes(a.op)&&updates.locked(n.pin))throw Error('Worker update in progress')
- if(a.op==='remove'){hostSSH.forget(n);if(active?.workerPin===n.pin)active.terminate();nodes.splice(nodes.indexOf(n),1);save('nodes',nodes);return {}}
+ if(a.op==='remove'){operations.forget(n.pin);hostSSH.forget(n);if(active?.workerPin===n.pin)active.terminate();nodes.splice(nodes.indexOf(n),1);save('nodes',nodes);return {}}
  const result=await run(n,a)
  if(['start','stop','logs'].includes(a.op))workerStatus.remember(n,result)
  return result
@@ -142,6 +144,8 @@ async function api(a,user){
 const accounts=require('./accounts')
 const root=require('node:path').resolve(__dirname,'..')
 const files={
+ '/operations.js':'public/js/operations.js',
+ '/operations.css':'public/css/operations.css',
  '/theme.js':'public/js/theme.js',
  '/theme.css':'public/css/theme.css',
  '/advisor-ui.js':'public/js/advisor-ui.js',
@@ -172,7 +176,20 @@ const server=http.createServer(async(req,res)=>{
  try{const chunks=[];let size=0
  for await(const chunk of req){if((size+=chunk.length)>4194304)throw Error('Too large');chunks.push(chunk)}
  const b=Buffer.concat(chunks).toString()
- res.end(JSON.stringify(await accounts.dispatch(req,res,JSON.parse(b),api)))}catch(e){res.end(JSON.stringify({error:e.message}))}return
+ const input=JSON.parse(b)
+ const targetPin=nodes.some(n=>n.pin===input?.pin)?input.pin:''
+ let outcome='failed'
+ try{
+  const result=await accounts.dispatch(req,res,input,api)
+  outcome=result?.error||input.op==='host:exec'&&result?.code!==0?'failed':'ok'
+  res.end(JSON.stringify(result))
+ }finally{
+  if(req.actor&&typeof input.op==='string'&&/^[a-z:]{1,40}$/i.test(input.op)&&!['list','inventory','auth:me','updates:status','setup:status','ops:state','ops:history','logs'].includes(input.op)){
+   const op=input.op==='ops:file'&&['read','move','write','list'].includes(input.action)?input.op+':'+input.action:input.op
+   operations.audit(req.actor,op,targetPin,outcome)
+  }
+ }
+ }catch(e){res.end(JSON.stringify({error:e.message}))}return
  }
  if(!Object.hasOwn(files,req.url)){res.writeHead(404);return res.end()}
  res.setHeader('Content-Type',req.url.endsWith('js')?'application/javascript':req.url.endsWith('css')?'text/css':'text/html; charset=utf-8')
@@ -188,11 +205,18 @@ const wss=new WebSocketServer({server,verifyClient:({origin:o,req})=>{const s=ac
 wss.on('connection',async(ws,req)=>{
  const n=nodes.find(x=>'/ssh/'+x.pin===req.url);if(!n)return ws.close()
  if(sharing||updates.locked(n.pin))return ws.close(1013,'Worker update in progress')
- active?.terminate();accounts.session(req).socket=ws;active=ws;ws.workerPin=n.pin
+ const session=accounts.session(req)
+ if(!session)return ws.close()
+ const actor=session.user.name
+ let opened=false
+ ws.once('close',()=>operations.audit(actor,'terminal',n.pin,opened?'closed':'failed'))
+ active?.terminate();session.socket=ws;active=ws;ws.workerPin=n.pin
  try{const c=await hostSSH.open(n);if(ws.readyState!==1)return c.end()
  ws.on('close',()=>c.end());c.on('close',()=>ws.close())
  c.shell({term:'xterm-256color',cols:100,rows:28},(err,s)=>{
  if(err)return ws.close()
+ opened=true
+ operations.audit(actor,'terminal',n.pin,'opened')
  s.on('data',b=>ws.send(b)).on('close',()=>ws.close()).on('error',()=>ws.close())
  s.stderr.on('data',b=>ws.send(b))
  ws.on('message',b=>s.write(b))
@@ -202,6 +226,7 @@ server.on('error',e=>{if(e.code==='EADDRINUSE')process.exit(98);throw e})
 wss.on('error',e=>{if(e.code==='EADDRINUSE')process.exit(98);throw e})
 server.listen(port,'127.0.0.1',()=>{
  console.log(origin)
+ operations.start()
  if(process.env.RACK_NETWORK==='1'||(port===3080&&!process.env.RACK_HOME&&process.env.RACK_NETWORK!=='0')){
   try{require('./dashboard-network').start(port)}catch(e){console.error('Dashboard HTTP unavailable',e.code||'network configuration error')}
  }

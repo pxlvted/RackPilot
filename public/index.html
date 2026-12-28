@@ -13,6 +13,7 @@
 <link rel="stylesheet" href="/monitor.css">
 <link rel="stylesheet" href="/advisor.css">
 <link rel="stylesheet" href="/theme.css">
+<link rel="stylesheet" href="/operations.css">
 </head>
 <body>
 <header><div class="mast">
@@ -34,7 +35,8 @@
 </div></header>
 <main>
 <section class="heading"><div><h1 id="title">Server fleet</h1><div class="stamp"><small id="mode"></small><time id="fresh"></time></div><p id="intro"></p></div>
-<div class="row"><button id="sync" title="Refresh status" aria-label="Refresh status"><i data-lucide="refresh-cw"></i></button>
+<div class="row"><button hidden id="opsLaunch"><i data-lucide="panels-top-left"></i>Operations</button>
+<button id="sync" title="Refresh status" aria-label="Refresh status"><i data-lucide="refresh-cw"></i></button>
 <button id="snapshot" title="Download status as JSON" aria-label="Download status as JSON"><i data-lucide="download"></i></button>
 <select id="period" aria-label="Auto refresh interval"><option value="6">Every 6s</option><option value="15">Every 15s</option><option value="30">Every 30s</option><option value="60">Every 60s</option></select>
 <button id="add" class="primary"><i data-lucide="plus"></i>Add server</button></div></section>
@@ -126,4 +128,6 @@
 <script src="/update-ui.js"></script>
 
 <script src="/advisor-ui.js"></script>
+<dialog id="ops" aria-label="Operations"><div class="opHead"><strong>Operations</strong><select id="opNode" aria-label="Target server"></select><button id="opReload">Refresh</button><button id="opClose" aria-label="Close operations">Close</button></div><div id="opNav"></div><div id="opStatus" role="status"></div><div id="opMain"></div></dialog>
+<script src="/operations.js"></script>
 </body></html>

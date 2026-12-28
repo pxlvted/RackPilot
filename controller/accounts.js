@@ -75,6 +75,7 @@ function dispatch(req,res,a,api){
   const id=random()
   sessions.set(id,{id,user,until:Date.now()+ttl})
   setTimeout(()=>revoke(id),ttl).unref()
+  req.actor=user.name
   setCookie(res,id)
   return {}
  }
@@ -82,6 +83,8 @@ function dispatch(req,res,a,api){
   res.statusCode=401
   throw Error('Sign in required')
  }
+ req.actor=s.user.name
+ if(s.user.admin&&typeof op==='string'&&op.startsWith('ops:'))return api(a,s.user)
  if(op==='auth:logout'){revoke(s.id);setCookie(res,'');return {}}
  if(op==='auth:me')return {...profile(s.user),labels,dependencies}
  if(['advisor:info','advisor:save','advisor:threads','advisor:read','advisor:remove','advisor:send'].includes(op)&&can(s,'advice')&&(op!=='advisor:save'||s.user.admin)){

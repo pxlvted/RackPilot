@@ -1,0 +1,42 @@
+#ops{width:min(1200px,96vw);height:90dvh;max-width:96vw;background:var(--base);padding:0;color:var(--ink)}
+#ops[open]{display:grid;grid-template-rows:auto auto auto minmax(0,1fr)}
+#ops::backdrop{background:#031c28a8}
+#ops .opHead,#opNav,#ops .opRow{display:flex;flex-wrap:wrap;align-items:center;gap:9px}
+#ops .opHead,#opNav{padding:14px 22px;background:var(--card);border-bottom:1px solid var(--line)}
+#ops .opHead strong{margin-right:auto;font-size:20px;color:var(--ink)}
+#ops #opNode{max-width:min(360px,100%)}
+#ops #opNav{gap:4px;padding-block:9px}
+#ops #opNav button{padding:7px 10px;box-shadow:none;background:none;border-color:transparent;color:var(--muted)}
+#ops #opNav button:is(.selected,:hover){background:var(--base);color:var(--green);border-color:var(--line)}
+#opStatus:not(:empty){padding:10px 22px;color:var(--red);overflow-wrap:anywhere}
+#opMain{padding:20px;overflow:auto;min-width:0}
+#ops article{border:1px solid var(--line);background:var(--card);border-radius:12px;padding:18px;margin-bottom:14px;min-width:0;overflow-wrap:anywhere}
+#ops h3{font-size:15px;margin:0 0 12px;color:var(--ink)}
+#ops .opGrid,#ops .opMap{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:14px;margin:15px 0}
+#ops .opGrid article{margin:0}
+#ops article[draggable]{cursor:grab}
+#ops article strong{color:var(--green);font-size:28px}
+#ops .wide{grid-column:span 2}
+#ops .opRow{margin:10px 0}
+#ops .opRow b{flex:1;min-width:150px;overflow-wrap:anywhere}
+#ops .opMap{border-top:2px solid var(--line);padding-top:16px}
+#ops .opMap button{display:grid;text-align:left;justify-content:start;gap:6px;height:auto;white-space:normal;position:relative;padding:16px}
+#ops .opMap button:before{content:"";position:absolute;top:-16px;left:50%;height:16px;border-left:2px solid var(--line)}
+#ops label{display:grid;gap:5px;color:var(--muted);font-size:12px;max-width:100%}
+#ops label:has([type=checkbox]){display:flex;align-items:center}
+#ops input,#ops select{max-width:100%;color:var(--ink)}
+#ops textarea{width:100%;height:145px;font:13px/1.6 Consolas,monospace}
+#ops .opChart{display:block;width:100%;height:120px;stroke:var(--mint);fill:none;background:repeating-linear-gradient(0deg,var(--line) 0 1px,transparent 1px 30px)}
+#ops .opChart path{vector-effect:non-scaling-stroke;stroke-width:2;stroke-linecap:round}
+#ops .opChart path+path{stroke:var(--ram)}
+#ops .other{color:var(--ram)}
+#ops .ok{color:var(--mint)}
+#ops .bad{color:var(--red)}
+#ops .warn{color:var(--disk)}
+#ops p,#ops small,#ops time{color:var(--muted)}
+#ops pre,#logRows:not(:empty){background:var(--base);color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere;padding:16px;border-radius:8px;max-height:48dvh;overflow:auto;font:13px/1.6 Consolas,monospace}
+#ops .opEvent{padding:12px 0;border-bottom:1px solid var(--line)}
+@media(max-width:760px){#ops #opNav{flex-wrap:nowrap;overflow:auto}#ops #opNav button{flex:none}#ops .wide{grid-column:auto}#opMain,#ops .opHead{padding:12px}#ops #opNode{order:5;width:100%}#ops article{padding:12px}}
+#ops .opMap>div{display:grid;gap:4px;min-width:0}
+#ops .opMap button+button{font-size:12px;padding:7px 12px;color:var(--mint)}
+#ops .opMap button+button:before{display:none}

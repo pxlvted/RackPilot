@@ -125,6 +125,7 @@ function render(record=false){
  $('toggle').textContent=demo?'Exit demo':'Try demo'
  $('views').hidden=page!=='Cluster'||!all.length
  updateWorkspace(all,jobs.length)
+ $('opsLaunch').hidden=demo||!account.admin
  $('add').hidden=demo||page!=='Cluster'||(!all.length&&ready)
  $('title').textContent=page==='Cluster'?'Server fleet':page==='Workloads'?'Jobs':page
  document.title='Rackpilot - '+$('title').textContent

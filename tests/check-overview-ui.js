@@ -49,7 +49,7 @@ require('./test-ui-helper')('39671',async (page,origin)=>{
   assert.equal(saved.pin,worker.pin)
   assert.deepEqual(saved.storage.locations.data,{drive:'ssd',folder:'custom/inputs'})
   assert.equal(saved.storage.locations.cache.drive,'hdd')
-  assert.equal(await page.locator('dialog').evaluate(d=>d.scrollWidth<=d.clientWidth+1),true)
+  assert.equal(await page.locator('dialog[open]').evaluate(d=>d.scrollWidth<=d.clientWidth+1),true)
   assert.deepEqual(errors,[])
   console.log('Server overview and multi-drive storage UI passed')
 }).catch(e=>{console.error(e);process.exitCode=1})

@@ -104,4 +104,11 @@ async function handle(user,input,res,active){
   return item
  }finally{inFlight.delete(file)}
 }
-module.exports={handle}
+async function report(question,context){
+ const p=provider()
+ if(!p.model)throw Error('Configure the Assistant provider first.')
+ const answer=await generate(p,[],question,context,AbortSignal.timeout(90000))
+ if(answer.error)throw Error(answer.error)
+ return answer.text
+}
+module.exports={handle,report}
