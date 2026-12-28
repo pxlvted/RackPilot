@@ -1,5 +1,5 @@
 // Only keep readings in this tab. Never retain login details or command output.
-const seriesNames=['CPU','Memory','Disk'],colors=['#007f73','#4369b1','#b66a2b']
+const seriesNames=['CPU','Memory','Disk'],colors=['var(--cpu)','var(--ram)','var(--disk)']
 const thresholdKey='rack.limits.'+account.name
 let limits=[90,90,85],points=[],inspection=null
 try{

@@ -140,7 +140,7 @@ async function api(a,user){
  return result
 }
 const accounts=require('./accounts')
-const files={'/advisor-ui.js':'advisor-ui.js','/advisor.css':'advisor.css','/fleet.js':'fleet.js','/monitor.css':'monitor.css','/monitor.js':'monitor.js','/access.js':'access.js','/update-ui.js':'update-ui.js','/update.css':'update.css','/storage-ui.js':'storage-ui.js','/overview-ui.js':'overview-ui.js','/storage.css':'storage.css','/overview.css':'overview.css','/':'index.html','/app.js':'app.js','/console.css':'console.css','/workspace.js':'workspace.js','/icons.js':'node_modules/lucide/dist/umd/lucide.min.js','/term.js':'node_modules/@xterm/xterm/lib/xterm.js','/term.css':'node_modules/@xterm/xterm/css/xterm.css'}
+const files={'/theme.js':'theme.js','/theme.css':'theme.css','/advisor-ui.js':'advisor-ui.js','/advisor.css':'advisor.css','/fleet.js':'fleet.js','/monitor.css':'monitor.css','/monitor.js':'monitor.js','/access.js':'access.js','/update-ui.js':'update-ui.js','/update.css':'update.css','/storage-ui.js':'storage-ui.js','/overview-ui.js':'overview-ui.js','/storage.css':'storage.css','/overview.css':'overview.css','/':'index.html','/app.js':'app.js','/console.css':'console.css','/workspace.js':'workspace.js','/icons.js':'node_modules/lucide/dist/umd/lucide.min.js','/term.js':'node_modules/@xterm/xterm/lib/xterm.js','/term.css':'node_modules/@xterm/xterm/css/xterm.css'}
 const server=http.createServer(async(req,res)=>{
  res.setHeader('X-Frame-Options','DENY');res.setHeader('Cache-Control','no-store')
  if(req.headers.host!==addr){res.writeHead(403);return res.end()}

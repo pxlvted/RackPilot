@@ -4,12 +4,12 @@
 body{background:var(--base);color:var(--ink);margin:0;font:14px/1.45 "Segoe UI",Arial,sans-serif;font-variant-numeric:tabular-nums}
 svg{width:17px;height:17px;flex:none;stroke-width:1.85}
 button,select,input,textarea,summary{font:inherit;color:inherit;font-size:13px;min-width:0}
-button,select,input:not([type=checkbox]),textarea{border:1px solid #d7dfe0;background:white;border-radius:7px;padding:8px 12px}
+button,select,input:not([type=checkbox]),textarea{border:1px solid var(--control-line,#d7dfe0);background:var(--control-bg,white);border-radius:7px;padding:8px 12px}
 button,select,summary,input[type=checkbox]{cursor:pointer}
 input[type=checkbox]{margin:0;width:14px;height:14px;flex:none;accent-color:var(--green)}
 button,summary,strong,.mast,nav,.row,.toolbar,.heading,.stamp,.identity,.actions,.metric,.status,.compact,#pager,#tools,#shortcuts,.groupControls,#selection,.panelHead,.logTools{display:flex;align-items:center;gap:8px}
 button{justify-content:center;font-weight:550;transition:background .15s}
-button:hover:not(:disabled),summary:hover{background:#edf3f2;color:#005b50}
+button:hover:not(:disabled),summary:hover{background:var(--control-hover,#edf3f2);color:var(--green)}
 button:disabled{opacity:.45;cursor:default}
 button.primary{background:#07685c;color:white;border-color:#07685c;box-shadow:inset 0 1px #ffffff25}
 button.primary:hover:not(:disabled){background:#044f48;color:white}

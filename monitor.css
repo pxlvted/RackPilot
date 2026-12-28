@@ -35,9 +35,9 @@
 #scope{height:32px;padding:4px 8px;max-width:45%}
 #legend,.axis{display:flex;align-items:center;gap:14px}
 #legend{margin:13px 0 20px;font-size:12px;color:#3e525b}
-#legend span:before{content:"";display:inline-block;width:8px;height:8px;border-radius:2px;background:#007f73;margin-right:6px}
-#legend span:nth-child(2):before{background:#4369b1}
-#legend span:nth-child(3):before{background:#b66a2b}
+#legend span:before{content:"";display:inline-block;width:8px;height:8px;border-radius:2px;background:var(--cpu);margin-right:6px}
+#legend span:nth-child(2):before{background:var(--ram)}
+#legend span:nth-child(3):before{background:var(--disk)}
 #sampleTime{margin-left:auto;color:var(--muted)}
 #plot{position:relative;margin:0 6px 26px 42px;height:118px;cursor:crosshair;isolation:isolate}
 #plot svg{position:absolute;width:100%;height:100%;inset:0;overflow:visible;pointer-events:none;fill:none}

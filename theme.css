@@ -1,0 +1,58 @@
+:root{--cpu:#007f73;--ram:#4369b1;--disk:#b66a2b}
+#themeSwitch{width:36px;height:36px;flex:none;border:1px solid #ffffff36;background:#ffffff06;color:#effaf8;padding:0}
+#themeSwitch:hover{background:#ffffff1c}
+#themeSwitch svg{width:19px;height:19px}
+body>#themeSwitch{position:fixed;right:18px;top:16px}
+[data-theme=light] #themeSwitch .sun,[data-theme=dark] #themeSwitch .moon{display:none}
+[data-theme=dark] #themeSwitch{color:#ffce84}
+@media(max-width:1240px){#jump kbd{display:none}}
+@media(max-width:1110px){#jump span{display:none}}
+@media(max-width:450px){.mast{gap:5px}#themeSwitch{height:33px;width:33px}}
+@media(max-width:365px){.mast strong{font-size:17px;gap:4px;margin-right:0}.mast .mark{width:20px}.mast #toggle{font-size:11px;padding:7px 5px}}
+
+:root[data-theme=dark]{
+ color-scheme:dark;
+ --base:#0d161b;--card:#15232a;--soft:#101c22;--line:#2a3d45;--ink:#e3eeef;
+ --muted:#a0b4bd;--green:#6de0c4;--mint:#66deaf;--red:#ff9e98;
+ --cpu:#5dd6bf;--ram:#8fbaff;--disk:#ffb779;
+ --control-line:#364c55;--control-bg:var(--raised);--control-hover:#2b444a;
+ --raised:#20323a;--active:#193d3b;--warm:#422f23;--amber:#ffbd86;--shadow:0 4px 20px #0001
+}
+[data-theme=dark] body:has(>form){background:linear-gradient(120deg,#0c2427,#091116)}
+[data-theme=dark] header{background:#102328;box-shadow:inset 0 -1px var(--line)}
+[data-theme=dark] #incidents button:not(:hover){background:transparent}
+[data-theme=dark] button.primary{background:#107868;border-color:#229683}
+[data-theme=dark] button.primary:hover:not(:disabled){background:#0e695e}
+[data-theme=dark] ::placeholder{color:#93a8b2}
+[data-theme=dark] #userMenu>div,[data-theme=dark] #views,[data-theme=dark] #comparison th{background:var(--raised)}
+[data-theme=dark] #userMenu button:hover,[data-theme=dark] #views button[aria-pressed=true]{background:var(--soft)}
+[data-theme=dark] #search{background-color:var(--soft)}
+[data-theme=dark] #group{background:transparent;color:var(--ink)}
+[data-theme=dark] #group option{background:var(--card)}
+[data-theme=dark] #shortcuts button,[data-theme=dark] .identity .star,[data-theme=dark] .actions button,[data-theme=dark] .compact button:last-child{color:#b8cbd1}
+[data-theme=dark] #shortcuts span,[data-theme=dark] #section span{background:#293c44;color:#c3d5dd}
+[data-theme=dark] #selection,[data-theme=dark] #density[aria-pressed=true],[data-theme=dark] #shortcuts button[aria-pressed=true],
+[data-theme=dark] #grid article:has(.pickHost:checked),[data-theme=dark] #matches .current,[data-theme=dark] #members label:hover,
+[data-theme=dark] .ov-tabs button[aria-pressed=true]{background:var(--active);color:var(--green);border-color:var(--line)}
+[data-theme=dark] #selection b{color:var(--green)}
+[data-theme=dark] #grid.list article,[data-theme=dark] #columns,[data-theme=dark] #fresh{border-color:var(--line)}
+[data-theme=dark] #grid.list article:hover{background:#1c3037}
+[data-theme=dark] .metric b,[data-theme=dark] #legend{color:#d1e0e4}
+[data-theme=dark] .bar,[data-theme=dark] .ov-meter .bar{background:#30434c}
+[data-theme=dark] .list .metric .bar div{background:#52bfad!important}
+[data-theme=dark] .list .metric.hot .bar div{background:#ffa36b!important}
+[data-theme=dark] .status{color:#7ae8bb;background:#153e35}
+[data-theme=dark] .Running{color:#a4cbff;background:#203953}
+[data-theme=dark] .Offline,[data-theme=dark] #incidents .down span{background:#482a30;color:var(--red)}
+[data-theme=dark] :is(.Delayed,.Connecting,#connectionNotice,#count),[data-theme=dark] #shortcuts button:nth-child(2) span,
+[data-theme=dark] #incidents button span{background:var(--warm);color:var(--amber)}
+[data-theme=dark] .demo #mode,[data-theme=dark] .metric.hot b,[data-theme=dark] .risk,[data-theme=dark] #ovNotice,[data-theme=dark] .event.warn div{color:var(--amber)}
+[data-theme=dark] #plot small,[data-theme=dark] #advisor .talk,[data-theme=dark] #advisor .contextBox,[data-theme=dark] .report{background:var(--card)}
+[data-theme=dark] .guide,[data-theme=dark] .axis,[data-theme=dark] .volumes code,[data-theme=dark] .store-config code{color:var(--muted);border-color:#354b54}
+[data-theme=dark] .cursor i{box-shadow:0 0 0 2px var(--card)}
+[data-theme=dark] .ov-cores span{background:linear-gradient(to top,var(--cpu) var(--load),#30434c var(--load))}
+[data-theme=dark] .empty,[data-theme=dark] .welcome{background:linear-gradient(110deg,var(--card),#183434)}
+[data-theme=dark] .racks{filter:brightness(1.15)}
+[data-theme=dark] .racks #tile path{stroke:#294a4b}
+[data-theme=dark] .compact>svg,[data-theme=dark] .empty>svg,[data-theme=dark] .startHere>span,[data-theme=dark] #transcript .outgoing{background:var(--active)}
+[data-theme=dark] #transcript{background:var(--soft)}
