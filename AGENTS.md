@@ -1,6 +1,6 @@
 # Rackpilot contributor guide
 
-This file applies to the whole project. Read it alongside `README.md` for user workflows, installation instructions and model limitations. Check the current source before relying on any version, live state or past test result.
+This file applies to the whole project. Check the current source before relying on any version, live state or past test result.
 
 ## What the user is building
 
