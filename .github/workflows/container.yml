@@ -25,7 +25,7 @@ jobs:
           persist-credentials: false
       - name: Check Compose image references
         run: |
-          for file in compose.yaml docker-compose.casaos.yml; do
+          for file in compose.yaml; do
             test "$(docker compose -f "$file" config --images)" = "$IMAGE:latest"
           done
       - uses: docker/setup-qemu-action@v4

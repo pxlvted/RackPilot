@@ -72,7 +72,9 @@ async function handle(user,input,res,active){
  if(input.op==='advisor:info')return info(p)
  if(input.op==='advisor:save')return configure(p,input)
  if(!p.model||input.revision!==p.revision)throw Error('Provider changed. Reopen Assistant.')
- const file='advisor-'+hash(JSON.stringify([user.name,p.url,p.model]))+'.json'
+ // Preserve legacy histories without giving a reused username access to them.
+ const owner=user.historyId?['account',user.historyId]:user.name
+ const file='advisor-'+hash(JSON.stringify([owner,p.url,p.model]))+'.json'
  const threads=read(file,[])
  const thread=threads.find(t=>t.id===input.id)
  if(input.op==='advisor:threads')return threads.map(({id,title,updated})=>({id,title,updated}))

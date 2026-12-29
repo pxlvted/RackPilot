@@ -295,7 +295,10 @@ const sim=(()=>{
    }
    case 'accounts:list':return data.users
    case 'auth:me':return {labels:{hostssh:'Terminal',jobs:'Jobs',logs:'Logs',nodes:'Servers',storage:'Storage',updates:'Updates',advice:'Assistant'},dependencies:{jobs:'logs'}}
+   case 'accounts:delete':
+    data.users=data.users.filter(u=>u.name!==a.name||!u.disabled);return {}
    case 'accounts:create':case 'accounts:edit':
+    if(op==='accounts:create'&&data.users.some(u=>u.name.toLowerCase()===a.name.toLowerCase()))throw Error('Account already exists.')
     data.users=data.users.filter(u=>u.name!==a.name).concat({name:a.name,rights:a.rights,disabled:a.disabled});return {}
    default:throw Error('This action is unavailable in the simulator.')
   }
@@ -421,4 +424,3 @@ const sim=(()=>{
 })()
 const api=sim.api,addNode=sim.add,openShell=sim.shell
 function saveHostLogin(){modal('Simulated login','<p>The sandbox does not need credentials.</p>')}
-

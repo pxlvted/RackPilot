@@ -44,6 +44,7 @@ function edit(a,admin=false){
  const rights=admin?[]:a.rights
  if(!Array.isArray(rights)||rights.some(k=>typeof k!=='string'||!Object.hasOwn(groups,k)))throw Error('Invalid permissions')
  const user={...old,name,admin,disabled:!admin&&a.disabled===true,rights:[...new Set([...rights,...rights.map(k=>dependencies[k]).filter(Boolean)])]}
+ if(!old)user.historyId=crypto.randomUUID()
  if(!old||password){
   user.salt=random()
   user.digest=derive(password,user.salt).toString('hex')
@@ -91,7 +92,24 @@ function dispatch(req,res,a,api){
   return require('./advisor').handle(s.user,a,res,()=>session(req)===s)
  }
  if(s.user.admin){
-  if(op==='accounts:list')return users.map(profile)
+  if(op==='accounts:list'){
+   const counts=new Map()
+   for(const session of sessions.values())if(session.until>Date.now())
+    counts.set(session.user,(counts.get(session.user)||0)+1)
+   return users.map(user=>({...profile(user),sessions:counts.get(user)||0}))
+  }
+  if(op==='accounts:revoke'||op==='accounts:delete'){
+   const target=users.find(u=>u.name===a.name)
+   if(!target||target.admin)throw Error('Select a non-admin account.')
+   if(op==='accounts:delete'){
+    if(!target.disabled)throw Error('Disable this account before deleting it.')
+    const next=users.filter(u=>u!==target)
+    save(file,next)
+    users=next
+   }
+   for(const [id,current] of sessions)if(current.user===target)revoke(id)
+   return {}
+  }
   if(op==='accounts:create'||op==='accounts:edit')return profile(edit(a))
  }
  if(op==='nodes:rename'&&can(s,'nodes'))return api(a)

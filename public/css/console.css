@@ -256,3 +256,29 @@ dialog:has(#log) #submit{width:auto;margin-left:auto;background:#ad3531;border:0
 #columns button[data-direction=up]:after{transform:rotate(225deg)}
 #grid .welcome{border-radius:13px}
 @media(min-width:1161px) and (max-width:1260px){#inventory .list .metric{gap:3px}#inventory .list .metric b{min-width:30px}}
+dialog:has(#directory){width:min(960px,96vw)}
+#directory{display:grid;grid-template-columns:235px minmax(0,1fr);gap:22px}
+#directory aside{background:var(--soft);padding:15px;border-radius:10px;overflow-wrap:anywhere}
+#directory small{display:block;font-size:12px;color:var(--muted);line-height:1.45;font-weight:400}
+#directory aside button,#accountFilter{width:100%}
+#directory select{max-width:100%}
+#addMember{margin:14px 0 10px}
+#memberCount{margin:12px 0 6px}
+#memberList{max-height:355px;overflow:auto;font-size:13px}
+#memberList button{display:block;text-align:left;margin-bottom:5px;overflow-wrap:anywhere}
+#directory [aria-pressed=true],#directory .rights label:has(:checked){border-color:var(--green);color:var(--green);background:color-mix(in srgb,var(--green) 7%,var(--card))}
+#directory .row{flex-wrap:wrap}
+#directory h3{margin:0 auto 0 0}
+#directory .memberFields,#directory .rights{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}
+#directory .rights label{border:1px solid var(--line);border-radius:8px;padding:10px;cursor:pointer;font-weight:600}
+#directory .rights small{margin-top:2px}
+#directory .memberActions{margin:14px 0 7px;border-top:1px solid var(--line);padding-top:12px}
+#directory .memberActions label{margin-right:auto}
+#deleteMember{color:var(--red)}
+dialog:has(#directory) #submit{width:auto;margin-left:auto;min-width:160px}
+@media(max-width:760px){
+ #directory,#directory .memberFields,#directory .rights{grid-template-columns:minmax(0,1fr)}
+ #memberList{max-height:135px}
+ #directory aside{padding:10px}
+ dialog:has(#directory) #submit{width:100%}
+}
