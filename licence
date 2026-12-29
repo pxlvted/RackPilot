@@ -1,0 +1,55 @@
+# Rackpilot Personal Use License 1.0
+
+Copyright (c) 2026 pxlvted. All rights reserved except as granted below.
+
+## 1. Definitions
+
+"Software" means Rackpilot, including its source code, builds and documentation, and any modified version of it.
+
+"Personal Use" means use by an individual for their own hobby, learning, research or home setup, where the use is not Commercial Use.
+
+"Commercial Use" means any use by or for a business, or any use intended to earn money or provide a commercial advantage. This includes:
+
+- using the Software to run or manage systems of a business, including internal use
+- selling, renting or sublicensing the Software
+- offering it as a hosted or managed service for a fee
+- including it in a paid product or service
+- using it in paid work for a client or employer
+
+## 2. What you may do
+
+You may, free of charge and for Personal Use only:
+
+- use, copy and run the Software
+- modify it
+- share original or modified copies, free of charge
+
+## 3. Conditions
+
+When you share the Software or a modified version, you must:
+
+- include this license and the copyright notice above
+- clearly state any changes you made
+- license it under these same terms
+
+You may not remove these terms, add terms that permit Commercial Use, or suggest that pxlvted endorses your version.
+
+## 4. Commercial Use
+
+Commercial Use requires prior written permission from pxlvted. To ask for it, contact pxlvted through https://github.com/pxlvted. Permission may come with its own conditions, including a fee. No reply does NOT mean permission is granted.
+
+## 5. Contributions
+
+If you submit a contribution to the official Rackpilot repository, you confirm that you have the right to submit it. You grant pxlvted a permanent, worldwide, royalty-free right to use, modify, distribute and license it, including for commercial purposes.
+
+## 6. Third-party components
+
+Third-party libraries and other components remain under their own licenses. This license does not change them.
+
+## 7. Termination
+
+Your rights end if you break these terms. They are restored if you fix the breach within 30 days of learning about it.
+
+## 8. No warranty and no liability
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED. TO THE EXTENT THE LAW ALLOWS, PXLVTED IS NOT LIABLE FOR ANY CLAIM, DAMAGE, DATA LOSS OR OTHER LIABILITY ARISING FROM THE SOFTWARE OR ITS USE.
