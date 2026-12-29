@@ -1,0 +1,69 @@
+name: Publish Rackpilot container
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: rackpilot-container
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      IMAGE: ghcr.io/pxlvted/rackpilot
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check Compose image references
+        run: |
+          for file in compose.yaml docker-compose.casaos.yml; do
+            test "$(docker compose -f "$file" config --images)" = "$IMAGE:latest"
+          done
+      - uses: docker/setup-qemu-action@v4
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@v4
+      - name: Build local test image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: rackpilot:test
+      - name: Check dashboard startup with a fresh data volume
+        run: |
+          trap 'docker logs rackpilot-test; docker rm -fv rackpilot-test' EXIT
+          docker run -d --name rackpilot-test --network none --cap-drop ALL -v /data --health-interval=2s rackpilot:test
+          for attempt in {1..30}; do
+            if [ "$(docker inspect -f '{{.State.Health.Status}}' rackpilot-test)" = healthy ]; then
+              exit 0
+            fi
+            sleep 2
+          done
+          exit 1
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish AMD64 and ARM64 images
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:latest
+            ${{ env.IMAGE }}:sha-${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}

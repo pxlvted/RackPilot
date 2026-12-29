@@ -2,3 +2,5 @@ node_modules/
 .test-model/
 __pycache__/
 .demo-site/
+package-lock.json
+!/package-lock.json

@@ -1,0 +1,16 @@
+**
+!package.json
+!package-lock.json
+!supervisor.js
+!controller/
+!controller/**
+!public/
+!public/**
+!worker/
+!worker/**
+!scripts/
+!scripts/**
+**/node_modules
+**/.env*
+**/.rackpilot
+**/__pycache__
