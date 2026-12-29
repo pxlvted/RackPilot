@@ -4,7 +4,7 @@
  button.id='updateAll'
  button.type='button'
  button.setAttribute('aria-controls','workerUpdates')
- button.title='Send this dashboard’s worker software to all idle paired computers and restart their agents'
+ button.title=demo?'Simulate worker updates':'Send this dashboard’s worker software to all idle paired computers and restart their agents'
  $('add').before(button)
  const panel=document.createElement('section')
  panel.id='workerUpdates'
@@ -16,12 +16,12 @@
  const progress=panel.querySelector('progress'),list=panel.querySelector('ul')
  let dismissTimer,busy=false,visible=false,loaded=false,timer
  function sync(){
-  button.hidden=page!=='Cluster'||demo||!real.length
-  panel.hidden=page!=='Cluster'||demo||!visible
-  button.disabled=demo||busy||!ready||!real.length
-  const label=busy&&!demo?'Updating workers…':'Update all workers'
+  button.hidden=page!=='Cluster'||!real.length
+  panel.hidden=page!=='Cluster'||!visible
+  button.disabled=busy||!ready||!real.length
+  const label=busy?'Updating workers…':'Update all workers'
   if(button.textContent!==label)button.textContent=label
-  if(ready&&!demo&&!loaded){
+  if(ready&&!loaded){
    loaded=true
    request(false)
   }
@@ -53,7 +53,7 @@
     const restart=document.createElement('button')
     restart.type='button';restart.textContent='Restart worker'
     restart.onclick=()=>{
-     if(demo||busy)return
+     if(busy)return
      modal('Restart '+item.name,'<p>Finish the staged update by restarting only the Rackpilot Docker container. Use the original SSH login password. It is not saved. Running jobs may stop.</p><label>SSH password<input required id="restartPassword" type="password" autocomplete="off"></label>','Restart worker',async()=>{
       const input=$('restartPassword')
       const pending=api('updates:restart',{pin:item.pin,password:input.value})
@@ -93,7 +93,7 @@
  }
  dismiss.onclick=()=>{visible=false;sync()}
  button.onclick=()=>{
-  if(!demo&&ready&&real.length&&!busy)request(true)
+  if(ready&&real.length&&!busy)request(true)
  }
  new MutationObserver(sync).observe($('mode'),{childList:true})
  sync()

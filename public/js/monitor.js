@@ -3,7 +3,7 @@ const seriesNames=['CPU','Memory','Disk'],colors=['var(--cpu)','var(--ram)','var
 const thresholdKey='rack.limits.'+account.name
 let limits=[90,90,85],points=[],inspection=null
 try{
- const saved=JSON.parse(localStorage.getItem(thresholdKey))
+ const saved=JSON.parse(rackStore.getItem(thresholdKey))
  if(Array.isArray(saved)&&saved.length===3&&saved.every(x=>Number.isInteger(x)&&x>0&&x<=100))limits=saved
 }catch{}
 function usage(n){
@@ -15,6 +15,11 @@ function problem(n){
  if(n.delayed)return 'Delayed response'
  const warnings=usage(n).map((x,i)=>x>=limits[i]?seriesNames[i]+' '+x+'%':'').filter(Boolean)
  if(n.job&&!n.job.running&&n.job.exit!=null&&n.job.exit!==0&&n.job.exit!=='Stopped'&&n.job.exit!=='SIGTERM')warnings.push('Job failed')
+ if(demo){
+  if(n.temp>=85)warnings.push('GPU overheating')
+  if(n.failed)warnings.push('SMART failure')
+  if(Object.values(n.services).includes('failed'))warnings.push('Service failure')
+ }
  return warnings.join(' / ')
 }
 function sortServers(rows){
@@ -70,7 +75,7 @@ $('count').onclick=()=>{
 }
 $('thresholds').onclick=()=>modal('Alert thresholds','<p>Flag usage at or above these percentages. Disk usage covers the first reported filesystem. Settings apply in this browser.</p>'+seriesNames.map((s,i)=>'<label>'+s+' (%)<input id="limit'+i+'" type="number" min="1" max="100" required value="'+limits[i]+'"></label>').join(''),'Save thresholds',async()=>{
  limits=seriesNames.map((_,i)=>$('limit'+i).valueAsNumber)
- localStorage.setItem(thresholdKey,JSON.stringify(limits))
+ rackStore.setItem(thresholdKey,JSON.stringify(limits))
  render()
 })
 function resetMonitor(){

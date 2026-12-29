@@ -1,5 +1,5 @@
 const can=key=>account.admin||account.rights.includes(key)
-const accountEvents=new BroadcastChannel('rackpilot-account')
+const accountEvents=demo?{}:new BroadcastChannel('rackpilot-account')
 accountEvents.onmessage=()=>location.replace('/')
 ;(()=>{
  const restrictions={
@@ -15,6 +15,7 @@ accountEvents.onmessage=()=>location.replace('/')
  document.head.append(style)
 })()
 window.addEventListener('DOMContentLoaded',()=>{
+ if(demo)$('logout').hidden=true
  $('logout').textContent='Sign out · '+account.name
  $('logout').onclick=async()=>{
   try{await api('auth:logout');accountEvents.postMessage('logout');location.replace('/')}
@@ -52,7 +53,7 @@ window.addEventListener('DOMContentLoaded',()=>{
     $('memberName').value=select.value
     $('memberName').readOnly=!!u
     $('memberPassword').value=''
-    $('memberPassword').required=!u
+    $('memberPassword').required=!demo&&!u
     $('passwordLabel').textContent=u?'New password (leave blank to keep current)':'Password (at least 8 characters)'
     $('disableMember').checked=!!u?.disabled
     $('submit').textContent=u?'Save changes':'Create account'
@@ -61,6 +62,7 @@ window.addEventListener('DOMContentLoaded',()=>{
     sync()
    }
    select.onchange()
+   if(demo)$('memberPassword').parentElement.hidden=true
   }catch(e){alert(e.message)}
  }
 })

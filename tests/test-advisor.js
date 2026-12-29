@@ -97,10 +97,17 @@ async function check(){
    assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Overflow at '+width)
   }
   await p.click('#toggle')
+  await p.waitForSelector('#simBar')
+  await p.waitForSelector('#grid article')
   await p.click('#advisorTab')
   await p.click('#localReport')
-  assert(await p.isDisabled('#askNow'))
+  await p.waitForFunction(()=>!document.getElementById('askNow').disabled)
   assert(!await p.isVisible('#configureAI'))
+  const before=sent.length
+  await p.fill('#question','Summarize demo')
+  await p.click('#askNow')
+  await p.waitForSelector('.prose')
+  assert.equal(sent.length,before)
   assert.deepEqual(errors,[])
   console.log('Advisor UI, provider, isolation, cancellation, review and demo checks passed')
  }finally{

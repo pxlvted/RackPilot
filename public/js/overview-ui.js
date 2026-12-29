@@ -1,6 +1,5 @@
 // The volume editor stays mounted while live hardware readings refresh.
 function showOverview(n,onLogs,initial='overview'){
- const preview=demo
  const tabs={overview:'Overview',hardware:'Hardware',network:'Network',storage:'Storage'}
  let selected=Object.hasOwn(tabs,initial)?initial:'overview',busy=false,editing=false,info
  const valid=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0
@@ -19,12 +18,12 @@ function showOverview(n,onLogs,initial='overview'){
  const empty=text=>'<p class="ov-empty">'+esc(text)+'</p>'
  dialog.classList.add('wide')
  modal(n.name,`<div class="ov-root">
-  <div class="ov-meta"><span>${esc(n.host)}${n.port?' · TCP '+esc(n.port):''}</span><span id="ovTime" role="status"></span>${!preview&&can('nodes')?'<button type="button" id="ovRename">Rename server</button>':''}<button type="button" id="ovRefresh">Refresh</button></div>
+  <div class="ov-meta"><span>${esc(n.host)}${n.port?' · TCP '+esc(n.port):''}</span><span id="ovTime" role="status"></span>${can('nodes')?'<button type="button" id="ovRename">Rename server</button>':''}<button type="button" id="ovRefresh">Refresh</button></div>
   <div class="ov-tabs">${Object.entries(tabs).map(([id,name])=>'<button type="button" data-panel="'+id+'">'+name+'</button>').join('')}</div>
   <p id="ovNotice" role="status" hidden></p>
   ${Object.keys(tabs).map(id=>'<div id="ov-'+id+'" class="ov-content" hidden></div>').join('')}
   <div class="ov-actions">${n.job&&n.online&&onLogs?'<button type="button" id="ovLogs">Job logs</button>':''}
-   ${preview?'':'<button type="button" id="ovRemove">Remove server</button>'}
+   ${'<button type="button" id="ovRemove">Remove server</button>'}
   </div></div>`,null)
  const root=$('body').querySelector('.ov-root')
  const active=()=>dialog.open&&root.isConnected
@@ -32,7 +31,7 @@ function showOverview(n,onLogs,initial='overview'){
  const notice=$('ovNotice')
  const displayTime=$('ovTime')
  const storage=$('ov-storage')
- const currentNode=()=>preview?n:real.find(x=>x.pin===n.pin)||n
+ const currentNode=()=>real.find(x=>x.pin===n.pin)||n
  function display(data){
   const live=currentNode()
   const s=data.system||{},c=data.cpu||{},m=data.memory||{},cards=data.gpus||[]
@@ -131,16 +130,15 @@ function showOverview(n,onLogs,initial='overview'){
   input.select()
  }
  if($('ovRemove'))$('ovRemove').onclick=()=>{
-  if(!confirm('Remove '+n.name+' from this dashboard? The agent and jobs may keep running. Restart the agent with --reset to revoke pairing.'))return
+  if(!confirm(demo?'Remove this simulated server?':'Remove '+n.name+' from this dashboard? The agent and jobs may keep running. Restart the agent with --reset to revoke pairing.'))return
   $('ovRemove').disabled=true
   api('remove',{pin:n.pin}).then(()=>{if(active())dialog.close();return refresh()}).catch(e=>{
    if(active()){$('error').textContent=e.message;$('ovRemove').disabled=false}
   })
  }
  display(fallback())
- displayTime.textContent=preview?'Simulated readings':n.online?'Loading inventory…':'Offline'
- storage.innerHTML=empty(preview?'Storage changes require a real worker.':'Reading mounted volumes…')
- refreshButton.hidden=preview
+ displayTime.textContent=n.online?'Loading inventory…':'Offline'
+ storage.innerHTML=empty('Reading mounted volumes…')
  refreshButton.onclick=()=>{
   if(selected==='storage'&&editing){
    if(!confirm('Reload storage settings and discard unsaved edits?'))return
@@ -149,13 +147,11 @@ function showOverview(n,onLogs,initial='overview'){
   }
   update()
  }
- if(preview||!n.online){
+ if(!n.online){
   notice.hidden=false
-  notice.textContent=preview?'Demo server. Only simulated readings are shown.':'Server offline. Refresh after reconnecting.'
+  notice.textContent='Server offline. Refresh after reconnecting.'
  }
  showTab()
- if(!preview){
-  if(n.online)update()
-  poll=setInterval(()=>{if(active()&&selected!=='storage'&&!document.hidden)update()},15000)
- }
+ if(n.online)update()
+ poll=setInterval(()=>{if(active()&&selected!=='storage'&&!document.hidden)update()},15000)
 }

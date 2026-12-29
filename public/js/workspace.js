@@ -5,7 +5,7 @@ function stars(){
  const key=starKey()
  if(!favorites.has(key)){
   let pins=[]
-  try{pins=JSON.parse(localStorage.getItem(key))}catch{}
+  try{pins=JSON.parse(rackStore.getItem(key))}catch{}
   favorites.set(key,new Set(Array.isArray(pins)?pins:[]))
  }
  return favorites.get(key)
@@ -15,7 +15,7 @@ function toggleStar(pin){
  const pins=stars()
  if(pins.has(pin))pins.delete(pin)
  else pins.add(pin)
- localStorage.setItem(starKey(),JSON.stringify([...pins]))
+ rackStore.setItem(starKey(),JSON.stringify([...pins]))
  render()
 }
 let offset=0

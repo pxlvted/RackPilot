@@ -1,0 +1,13 @@
+#simBar{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:0 0 20px;padding:12px 16px;border-radius:12px;background:var(--card);border:1px solid var(--line);border-left:4px solid var(--mint);box-shadow:var(--shadow)}
+#simBar>div{display:grid;gap:2px;margin-right:auto}
+#simBar b{font-size:15px;color:var(--green)}
+#simBar small{color:var(--muted)}
+#simClock{font-variant-numeric:tabular-nums}
+#simBar button{font-size:12px;min-height:34px}
+#simBar #simLab{background:var(--green);color:var(--card);border-color:var(--green);font-weight:600}
+#simFields{display:grid;grid-template-columns:1fr 1fr;gap:8px 14px}
+#simFields label{min-width:0}
+#simFields input:not([type=checkbox]){width:100%}
+#simFields input[type=checkbox]{width:auto}
+html[data-sandbox=public] #simReset{display:none}
+@media(max-width:680px){#simBar>div{width:100%}#simBar{padding:10px;gap:6px}#simBar button{flex:1;padding:6px;white-space:normal}}

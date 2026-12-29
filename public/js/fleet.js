@@ -7,7 +7,7 @@ function resetFleet(){
  chosen.clear()
  $('fresh').textContent=''
  try{
-  const data=JSON.parse(localStorage.getItem(groupKey()))
+  const data=JSON.parse(rackStore.getItem(groupKey()))
   savedGroups=Array.isArray(data)?data.filter(g=>typeof g?.name==='string'&&Array.isArray(g.pins)):[]
  }catch{savedGroups=[]}
  groupMenu('')
@@ -44,7 +44,7 @@ function groupEditor(index){
    commit(next,String(position))
   })
  function commit(next,value){
-  localStorage.setItem(groupKey(),JSON.stringify(next))
+  rackStore.setItem(groupKey(),JSON.stringify(next))
   savedGroups=next;groupMenu(value);chosen.clear();clearQuery();render()
  }
  $('groupName').value=existing?.name||''
@@ -119,16 +119,16 @@ function setDensity(dense){
  document.body.classList.toggle('dense',dense)
  $('density').setAttribute('aria-pressed',String(dense))
 }
-setDensity(localStorage.getItem(pref+'dense')==='true')
+setDensity(rackStore.getItem(pref+'dense')==='true')
 $('density').onclick=()=>{
  const dense=!document.body.classList.contains('dense')
  setDensity(dense)
- localStorage.setItem(pref+'dense',String(dense))
+ rackStore.setItem(pref+'dense',String(dense))
 }
-const interval=localStorage.getItem(pref+'interval')
+const interval=rackStore.getItem(pref+'interval')
 if(['6','15','30','60'].includes(interval))$('period').value=interval
 $('period').onchange=()=>{
- localStorage.setItem(pref+'interval',$('period').value)
+ rackStore.setItem(pref+'interval',$('period').value)
  tick()
 }
 function health(all){

@@ -1,10 +1,11 @@
+const rackStore=window.demoStorage||localStorage
 // Apply the preference before the browser paints either page.
 ;(()=>{
  const key='rackpilot.theme'
  const system=matchMedia('(prefers-color-scheme: dark)')
  const root=document.documentElement
  let choice,button
- try{choice=localStorage.getItem(key)}catch{}
+ try{choice=rackStore.getItem(key)}catch{}
  function apply(){
   const dark=choice==='dark'||(choice!=='light'&&system.matches)
   root.dataset.theme=dark?'dark':'light'
@@ -24,7 +25,7 @@
   button.onclick=()=>{
    choice=root.dataset.theme==='dark'?'light':'dark'
    apply()
-   try{localStorage.setItem(key,choice)}catch{}
+   try{rackStore.setItem(key,choice)}catch{}
   }
  })
 })()

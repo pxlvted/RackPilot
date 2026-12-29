@@ -7,6 +7,7 @@
     "ws": "^8.23.4"
   },
   "scripts": {
+    "build:demo": "node scripts/demo.js",
     "build": "node scripts/bundle.js && node scripts/linux-command.js",
     "start": "node supervisor.js",
     "agent": "node worker/agent.js",

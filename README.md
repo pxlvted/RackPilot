@@ -1,5 +1,19 @@
 # Rackpilot
 
+## Demo sandbox
+
+Choose **Try demo** in the dashboard, or open the standalone GitHub Pages build. Both use the same browser simulator. Changes are stored in this browser under a demo-only key. Use fictitious data only. A countdown shows the time remaining until the next UTC hour, when the original fleet, preferences and demo data are restored. Background tabs check again on return. Reset manually whenever you like.
+
+- Use **Scenario lab** to adjust CPU, memory, disk, GPU, temperature, traffic and availability on one server or the entire fleet. Inject outages, failed jobs, service failures and SMART warnings. Select **Recover server** to restore healthy readings.
+- Add up to 100 simulated servers. Freeze readings or advance the simulated clock by 15 minutes to exercise jobs and schedules. Time skips do not change the hourly reset.
+- Try **Operations**, worker updates, job logs, alerts, file management, the terminal and Assistant. Terminal commands are interpreted by a limited simulator. Type `help` to see examples. Assistant answers are generated from demo readings. Uploaded sample files are limited to 1 MiB each and browser storage limits apply. No live SSH, external AI or notification requests are made.
+
+### Publish the demo
+
+In the repository's **Settings ? Pages**, select **GitHub Actions** as the deployment source. The workflow in `.github/workflows/demo-pages.yml` builds, checks and publishes the demo on pushes to `main` or a manual run. Only the generated `.demo-site/` directory is uploaded. No controller or worker setup is required. Resetting happens in the browser with no hourly rebuilds or Git rollbacks.
+
+Run `npm run build:demo` followed by `node tests/test-demo.js` from the project root to check the standalone site. The browser check uses Edge on Windows and Chrome on Linux. It serves the output on a temporary loopback port under a repository subpath and verifies hourly reset and network isolation.
+
 ## Project layout
 
 Run commands from the project root. Start the controller with `npm start` or `Start-Dashboard.cmd`. Use `npm run agent` to start the worker from source.
@@ -115,7 +129,7 @@ In the live dashboard, click **Update all workers**. The dashboard sends its pac
 
 ## Operations
 
-Sign in as an administrator and open **Operations** in the live fleet toolbar. Pick a server in the header. The workspace is hidden in demo mode. The controller collects readings while the dashboard is closed. No worker upgrade is needed for these tools.
+Sign in as an administrator and open **Operations** in the live fleet toolbar. Pick a server in the header. Demo mode uses a simulated copy of this workspace. The controller collects readings while the dashboard is closed. No worker upgrade is needed for these tools.
 
 - **Overview** shows fleet averages and totals. Drag, resize or hide widgets and save named layouts in this browser. Manage comma-separated tags under **Power & SMART** and use the group selector on Overview or Map.
 - **History** compares two servers over one hour to 90 days. SQLite stores one sample per minute in the controller profile. Long windows display bucket averages. Missing sensor readings and delayed probes can leave gaps. Disk usage comes from the worker's first filesystem and GPU readings use the busiest or hottest GPU. Network rates are the highest interface rates reported by each worker.

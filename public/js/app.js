@@ -5,19 +5,14 @@ const $=id=>document.getElementById(id),dialog=document.querySelector('dialog'),
 }
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const icon=name=>'<i data-lucide="'+name+'"></i>',gb=2**30
-let real=[],demo=false,page='Cluster',socket,term,poll,ready=false
+let real=[],page='Cluster',socket,term,poll,ready=false
 const samples=['Atlas','Nova','Orion','Vega','Titan','Echo'].map((name,i)=>({
  name,pin:String(i),host:'192.168.1.'+(41+i),online:i!==5,platform:i===2?'Windows':'Linux',
  cpu:[64,42,9,78,5,0][i],total:64*gb,used:[46,32,8,49,5,0][i]*gb,
  gpus:[{name:['RTX 4090','RTX 3080 Ti','RTX 3060','RTX 3090','RTX 4070','GTX 1080 Ti'][i],busy:[96,83,2,91,0,0][i]}],
  disk:[43,71,26,92,11,0][i],uptime:[864000,49100,728000,6500,230000,0][i],job:[0,1,3].includes(i)?{running:true,name:['Nightly backup','Log rotation','','Disk audit'][i]}:null
 }))
-async function api(op,data={},signal){
- const r=await fetch('/api',{signal,method:'POST',headers:{'Content-Type':'application/json','X-Rackpilot-User':account.name},body:JSON.stringify({op,...data})})
- if(r.status===401)location.reload()
- const result=await r.json().catch(()=>{throw Error('Invalid dashboard response (HTTP '+r.status+'). Check the dashboard address and refresh the page.')})
- if(result.error)throw Error(result.error);return result
-}
+if(demo){real=samples;sim.init(samples)}
 const state=n=>!n.online?'Offline':n.job?.running?'Running':'Idle'
 function metric(label,color){
  return `<div class="metric" title="${label}"><span>${label}</span><div class="bar"><div style="background:${color}"></div></div><b></b></div>`
@@ -74,13 +69,13 @@ function setLayout(list){
  $('views').firstElementChild.setAttribute('aria-pressed',String(!list))
  $('views').lastElementChild.setAttribute('aria-pressed',String(list))
 }
-setLayout(localStorage.nodeLayout!=='cards')
+setLayout(rackStore.getItem('nodeLayout')!=='cards')
 $('views').onclick=e=>{
  const button=e.target.closest('button')
  if(!button)return
  const list=button===$('views').lastElementChild
  setLayout(list)
- localStorage.nodeLayout=list?'list':'cards'
+ rackStore.setItem('nodeLayout',list?'list':'cards')
  render()
 }
 let listFailed=false,listRequest=0
@@ -122,11 +117,11 @@ function render(record=false){
  if(record)observeFleet(all)
  drawMonitor(all,record)
  displayConnection()
- $('toggle').textContent=demo?'Exit demo':'Try demo'
+ $('toggle').textContent=demo?sim.standalone?'Reset demo':'Exit demo':'Try demo'
  $('views').hidden=page!=='Cluster'||!all.length
  updateWorkspace(all,jobs.length)
- $('opsLaunch').hidden=demo||!account.admin
- $('add').hidden=demo||page!=='Cluster'||(!all.length&&ready)
+ $('opsLaunch').hidden=!account.admin
+ $('add').hidden=page!=='Cluster'||(!all.length&&ready)
  $('title').textContent=page==='Cluster'?'Server fleet':page==='Workloads'?'Jobs':page
  document.title='Rackpilot - '+$('title').textContent
  document.body.dataset.page=page
@@ -197,7 +192,7 @@ function render(record=false){
 }
 async function refresh(){
  const request=++listRequest
- if(demo){render(true);return}
+ if(demo){sim.tick();ready=true;render(true);return}
  let nodes
  try{
   nodes=await api('list')
@@ -211,7 +206,6 @@ async function refresh(){
  if(request!==listRequest)return
  listFailed=false
  real=nodes
- if(!ready&&!real.length&&localStorage.mode==='demo'){demo=true;resetFleet()}
  ready=true
  render(true)
 }
@@ -221,13 +215,9 @@ $('retryConnection').onclick=async e=>{
  try{await refresh()}finally{button.disabled=false}
 }
 function switchMode(d){
- window.dispatchEvent(new Event("fleetmodechange"))
- includeFinished=false;demo=d;localStorage.mode=d?'demo':'live';resetFleet();$('search').value='';$('filter').selectedIndex=0
-
- resetMonitor();resetEvents();filters.clear()
- navigate('Cluster',true)
- if(!d)refresh()
- else render(true)
+ if(d===demo)return
+ if(demo&&sim.standalone)return sim.reset()
+ location.assign(d?'/demo':'/')
 }
 let modalVersion=0
 function modal(title,html,label,fn){
@@ -308,7 +298,7 @@ $('grid').onclick=e=>{
     <button id="saveLog" type="button">Download</button>
    </div><div id="logConnection" role="status"></div><pre id="log" tabindex="0"></pre>`,
    can('jobs')&&n.job.running&&!n.job.shared&&!n.job.updating?'Stop job':null,
-   async()=>{if(demo){n.job.running=false;n.job.exit='Stopped'}else await api('stop',{pin})})
+   async()=>{await api('stop',{pin})})
   let reading=false,paused=false,output=''
   const connection=$('logConnection'),el=$('log'),field=$('grep')
   function display(){
@@ -323,7 +313,7 @@ $('grid').onclick=e=>{
    if(reading||paused||document.hidden||!el.isConnected)return
    reading=true
    try{
-    const log=demo?'Simulated job / '+n.job.name:(await api('logs',{pin})).log
+    const log=(await api('logs',{pin})).log
     if(paused||!el.isConnected)return
     output=log||'';connection.textContent='';display()
    }catch{connection.textContent='Logs unavailable. Retrying automatically...'}
@@ -352,118 +342,11 @@ async function tick(){
 document.addEventListener('visibilitychange',tick)
 refreshTimer=setTimeout(tick,Number($('period').value)*1000)
 
-function addNode(){
- modal('Install and link via SSH','','Install and link')
- sshSetup()
-}
-function sshSetup(){
- const root=$('body')
- root.innerHTML='<p>Ubuntu, Debian, Mint or Alpine. Workers run natively at boot. Use root, sudo with the same password, or passwordless doas. Management uses your SSH port. Setup adds a restricted key to this login for the local worker only. Keep public key login enabled.</p>'+
- '<label>Server name (optional)<input id="sshName" maxlength="64" autocomplete="off" placeholder="Use hostname"></label>'+
- '<label>IP address (IPv4 or IPv6)<input id="sshHost" required placeholder="192.168.1.42"></label>'+
- '<label>SSH port<input id="sshPort" required type="number" min="1" max="65535" value="22"></label>'+
- '<label>Username<input id="sshUser" required autocomplete="off"></label>'+
- '<label>Password<input id="sshPass" required type="password" autocomplete="off"></label>'+
- '<label><input id="sshReinstall" type="checkbox" style="display:inline;width:auto"> Reinstall and relink an existing worker</label>'+
- '<p>Only for servers you administer. This stops the worker and replaces its previous dashboard access. Existing files stay in place.</p>'+
- '<p id="sshProgress" role="status" style="overflow-wrap:anywhere">After linking, the controller encrypts and saves this password for host SSH. Anyone granted Host SSH can use this login.</p><section id="sshOutput" hidden><b>Installation log (UTC)</b><pre id="sshLog" tabindex="0" aria-label="Installation log"></pre></section>'
- $('modalTitle').textContent='Install and link via SSH'
- const note=$('sshProgress'),pass=$('sshPass'),submit=$('submit')
- $('sshReinstall').onchange=()=>submit.textContent=$('sshReinstall').checked?'Reinstall and relink':'Install and link'
- const fields=[...root.querySelectorAll('input')]
- const visible=()=>dialog.open&&note.isConnected
- const lock=b=>{submit.disabled=b;fields.forEach(f=>f.disabled=b)}
- const clear=()=>{pass.value=''}
- dialog.addEventListener('close',clear,{once:true})
- submit.textContent='Install and link'
- $('error').textContent=''
- const panel=$('sshOutput'),log=$('sshLog')
- function display(state){
-  const follow=log.scrollHeight-log.scrollTop-log.clientHeight<32
-  const first=panel.hidden
-  panel.hidden=false
-  const text=(state.logs||[]).join('\n')
-  if(log.textContent!==text)log.textContent=text
-  if(first||follow)log.scrollTop=log.scrollHeight
-  note.textContent=state.host+' — '+state.message
-  note.style.color=state.failed?'#ffa38f':state.linked?'var(--green)':''
-  if(first)panel.scrollIntoView({block:'nearest'})
- }
- async function track(state){
-  while(visible()&&state.active){
-   lock(true)
-   display(state)
-   await new Promise(resolve=>setTimeout(resolve,900))
-   if(!visible())return
-   state=await api('setup:status')
-  }
-  if(!visible())return
-  lock(false)
-  display(state)
-  if(state.linked){
-   submit.hidden=true
-   const done=document.createElement('button')
-   done.type='button';done.className='primary';done.textContent='View servers'
-   done.onclick=()=>{dialog.close();switchMode(false)}
-   panel.append(done)
-   await refresh()
-  }
- }
- $('form').onsubmit=async e=>{
-  e.preventDefault()
-  if(submit.disabled)return
-  const reinstall=$('sshReinstall').checked
-  const host=$('sshHost').value.trim().replace(/^\[([^\]]*:[^\]]*)\]$/,'$1'),port=Number($('sshPort').value),username=$('sshUser').value.trim()
-  lock(true)
-  panel.hidden=true;note.style.color='';note.textContent='Checking the SSH host key...'
-  try{
-   const {fingerprint}=await api('setup:inspect',{host,port,reinstall})
-   if(!visible())return
-   if(!confirm('Verify the SSH fingerprint for '+(host.includes(':')?'['+host+']':host)+':'+port+' against the server before sending credentials.\n\n'+fingerprint+'\n\n'+(reinstall?'Reinstall this server and replace its dashboard pairing? Running jobs and terminal sessions may stop. The previous dashboard will lose access.':'Install and link this trusted server using a restricted SSH key?'))){
-    note.textContent='Cancelled before sending credentials.'
-    return
-   }
-   display({host,message:'Connecting over SSH',logs:['Starting setup...']})
-   const request=api('setup:start',{host,port,name:$('sshName').value.trim(),reinstall,username,password:pass.value,expected:fingerprint})
-   clear()
-   await track(await request)
-  }catch(e){if(visible())note.textContent=e.message}
-  finally{clear();if(visible())lock(false)}
- }
- lock(true)
- api('setup:status').then(state=>{
-  if(!visible())return
-  if(state.active)return track(state)
-  lock(false)
-  if(state.host)display(state)
- }).catch(e=>{if(visible()){note.textContent=e.message;lock(false)}})
-}
-
-function saveHostLogin(n){
- if(demo||!n.tunnel)return
- modal('Host SSH login','<p>'+esc(n.tunnel.username)+'@'+esc(n.host)+':'+esc(n.port)+'</p><p>Verify and save the encrypted password for this pinned host. Host SSH users can use this login.</p><label>Password<input type="password" id="hostPass" autocomplete="new-password" required></label>','Verify and save',async()=>{
-  const field=$('hostPass')
-  try{await api('host:credential',{pin:n.pin,password:field.value})}finally{field.value=''}
- })
- const field=$('hostPass')
- dialog.addEventListener('close',()=>{field.value=''},{once:true})
-}
-function openShell(n){
- const pin=n.pin
- if(demo)return modal('SSH terminal','<p>SSH requires a connected computer. Exit demo and add a node to open a real shell.</p>')
- if(!n.tunnel)throw Error('Relink via SSH first.')
- if(!n.hostLogin)return saveHostLogin(n)
- dialog.classList.add('wide');modal('Host SSH · '+n.name,'<div id="shell"></div>')
- term=new Terminal({cols:100,rows:28,fontSize:14,cursorBlink:true,convertEol:true});term.open($('shell'));term.focus()
- const w=socket=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ssh/'+pin),t=term;w.binaryType='arraybuffer'
- w.onmessage=e=>t.write(new Uint8Array(e.data));t.onData(d=>{if(w.readyState===1)w.send(d)});w.onclose=e=>{if(dialog.open&&t===term)t.writeln('\r\n'+(e.reason||'Disconnected'))};return
- }
-
 function jobEditor(n,draft){
  const pin=n.pin
  modal('Run job - '+n.name,`${draft?'<p>AI suggestion. Verify the server and every command before starting. The assistant cannot see the output.</p>':''}<p>${demo?'Demo only. Commands are simulated.':'Commands run as the worker service account. Review the command before starting.'}</p><label>Preset <select id="preset"><option>Custom command</option><option>Disk usage</option><option>System uptime</option><option>Network configuration</option></select></label><label>Job name<input id="name" required placeholder="Maintenance task"></label><label>Command<textarea required id="cmd" placeholder="Enter a shell command"></textarea></label>`,'Start job',async()=>{
  const name=$('name').value,command=$('cmd').value
- if(demo)n.job={name,running:true};else await api('start',{pin,name,command})
+ await api('start',{pin,name,command})
  })
  $('preset').onchange=()=>{
  const i=$('preset').selectedIndex

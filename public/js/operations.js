@@ -5,11 +5,11 @@
  let tab=pages[0],pin='',cfg,epoch=0,timer,path='.',current='',logs=[],range=24,compare='',group=''
  const key='ops-layout:'+account.name
  const defaults=Object.keys(metrics)
- let layout=JSON.parse(localStorage.getItem(key)||'null')||{order:defaults,wide:[],hidden:[]}
+ let layout=JSON.parse(rackStore.getItem(key)||'null')||{order:defaults,wide:[],hidden:[]}
  const layoutsKey=key+':saved'
- const layouts=new Map(JSON.parse(localStorage.getItem(layoutsKey)||'[]'))
- const storeLayouts=()=>localStorage.setItem(layoutsKey,JSON.stringify([...layouts]))
- const saveLayout=()=>localStorage.setItem(key,JSON.stringify(layout))
+ const layouts=new Map(JSON.parse(rackStore.getItem(layoutsKey)||'[]'))
+ const storeLayouts=()=>rackStore.setItem(layoutsKey,JSON.stringify([...layouts]))
+ const saveLayout=()=>rackStore.setItem(key,JSON.stringify(layout))
  const name=id=>real.find(n=>n.pin===id)?.name||'Removed server'
  const fmt=t=>new Date(t).toLocaleString()
  const value=n=>Number.isFinite(n)?Number(n.toFixed(1)).toLocaleString():'—'
@@ -23,7 +23,7 @@
  const nodeOptions=()=>real.map(n=>[n.pin,n.name+' · '+n.host])
  const profile=()=>cfg.profiles[pin]||{}
  const filtered=()=>real.filter(n=>!group||(cfg.profiles[n.pin]?.tags||'').split(',').map(s=>s.trim()).includes(group))
- const check=()=>{if(demo||!dlg.open||!account.admin)throw Error('Operations unavailable')}
+ const check=()=>{if(!dlg.open||!account.admin)throw Error('Operations unavailable')}
  function call(op,data={}){check();return api('ops:'+op,data)}
  function ssh(command,id=pin){check();return api('host:exec',{pin:id,command,timeoutSeconds:90})}
  function output(text){const el=$('opOut');if(el){el.hidden=false;el.textContent=text}}
@@ -55,7 +55,7 @@
   if(tab==='Services'||tab==='Docker')tools()
   if(tab==='Logs')logPage()
   if(tab==='Automation')automation()
-  if(tab==='Reports')main.innerHTML=box('Assistant health reports','<p>Generate a report from server names, metrics and alerts with your configured provider. Set the daily hour in Alerts.</p>'+button('report','Generate report')+cfg.reports.map(r=>'<h4>'+fmt(r.t)+'</h4><pre>'+esc(r.text)+'</pre>').join(''))
+  if(tab==='Reports')main.innerHTML=box('Assistant health reports',(demo?'<p>Reports use simulated telemetry only.</p>':'<p>Generate a report from server names, metrics and alerts with your configured provider. Set the daily hour in Alerts.</p>')+button('report','Generate report')+cfg.reports.map(r=>'<h4>'+fmt(r.t)+'</h4><pre>'+esc(r.text)+'</pre>').join(''))
   if(tab==='Audit')main.innerHTML=box('Recent activity · latest 300',field('auditSearch','Filter activity')+cfg.events.map(e=>'<div class="opEvent"><time>'+fmt(e.t)+'</time> '+esc(e.actor)+' · '+esc(e.action)+' · '+(e.pin?esc(name(e.pin)):'Fleet')+' <b>'+esc(e.result)+'</b></div>').join(''))
  }
  function overview(){
@@ -104,7 +104,7 @@
   const labels={cpu:'CPU %',disk:'Disk %',ram:'Memory %',gpu:'GPU %',temp:'GPU °C',rate:'Cost per kWh',reportHour:'Daily AI report hour (0–23, −1 off)'}
   main.innerHTML=box('Active alerts',cfg.alerts.map(a=>'<p class="bad">'+esc(name(a.pin))+' · '+esc(a.key)+' · '+fmt(a.since)+(cfg.muted.includes(a.pin)?' · muted':'')+'</p>').join('')||'No active alerts')+
    (pin?box('Maintenance · '+name(pin),row(button('mute','Mute 1 hour','60')+button('mute','Mute 24 hours','1440')+button('mute','End manual mute','0')+(cfg.muted.includes(pin)?'Muted':'Notifications on'))):'')+
-   box('Fleet settings',row(Object.entries(labels).map(([k,title])=>field('setting'+k,title,cfg.settings[k],'number')).join(''))+'<p>Daily reporting sends names and health readings to the Assistant provider in controller local time. Configure webhook, Discord, Telegram or email delivery on the controller as described in README.</p>'+row(button('settings','Save settings','','primary')+button('notify','Test delivery'))+out)
+   box('Fleet settings',row(Object.entries(labels).map(([k,title])=>field('setting'+k,title,cfg.settings[k],'number')).join(''))+(demo?'<p>Delivery tests and reports are simulated locally.</p>':'<p>Daily reporting sends names and health readings to the Assistant provider in controller local time. Configure webhook, Discord, Telegram or email delivery on the controller as described in README.</p>')+row(button('settings','Save settings','','primary')+button('notify','Test delivery'))+out)
  }
  const commands={
   Services:{List:'systemctl list-units --type=service --all --no-pager --plain',Status:'systemctl status --no-pager -- @',Start:'systemctl start -- @',Stop:'systemctl stop -- @',Restart:'systemctl restart -- @',Enable:'systemctl enable -- @',Disable:'systemctl disable -- @',Logs:'journalctl --no-pager -n 80 -u @'},
@@ -115,7 +115,7 @@
   Compose:{List:'docker compose ls',Status:'docker compose -f @ ps',Deploy:'docker compose -f @ up -d',Stop:'docker compose -f @ stop',Logs:'docker compose -f @ logs --tail 80'}
  }
  function tools(kind=tab==='Services'?'Services':'Containers'){
-  main.innerHTML=box(tab+' · '+name(pin),'<p>Uses the saved Terminal login and its existing host permissions.</p>'+row((tab==='Docker'?'<select id="opKind" aria-label="Resource">'+options(Object.keys(commands).slice(1).map(k=>[k,k]),kind)+'</select>':'')+field('resource',kind==='Compose'?'Remote Compose file path':'Name or ID'))+row(Object.keys(commands[kind]).map(k=>button('tool',k,k)).join(''))+out)
+  main.innerHTML=box(tab+' · '+name(pin),'<p>'+(demo?'Sandbox only. Changes stay in the simulation.':'Uses the saved Terminal login and its existing host permissions.')+'</p>'+row((tab==='Docker'?'<select id="opKind" aria-label="Resource">'+options(Object.keys(commands).slice(1).map(k=>[k,k]),kind)+'</select>':'')+field('resource',kind==='Compose'?'Remote Compose file path':'Name or ID'))+row(Object.keys(commands[kind]).map(k=>button('tool',k,k)).join(''))+out)
  }
  function file(action,params={}){return call('file',{pin,action,path,...params})}
  async function browse(dir,v){
@@ -125,7 +125,7 @@
   const prefix=path==='/'?'/':path+'/'
   main.innerHTML=box('SFTP · '+name(pin),row(field('opPath','Remote folder',path)+button('browse','Go')+button('folder','Parent',prefix+'..'))+
    row('<input type="file" id="opUpload" aria-label="Upload file">'+button('upload','Upload new file'))+
-   '<p>Transfers up to 2 MiB. Copy to another server with a full destination path.</p><div id="opEditor"></div>'+
+   '<p>'+(demo?'Use sample files only. Demo files stay in browser storage. Limit 1 MiB.':'Transfers up to 2 MiB.')+' Copy to another server with a full destination path.</p><div id="opEditor"></div>'+
    (r.more?'Showing first 2,000 entries':'')+r.entries.sort((a,b)=>Number(b.dir)-Number(a.dir)||a.name.localeCompare(b.name)).map(e=>{
     const f=prefix+e.name
     return row('<b>'+esc(e.name)+(e.dir?'/':' · '+value(e.size)+' B')+'</b>'+(e.dir?button('folder','Open',f):button('edit','Edit',f)+button('download','Download',f)+button('copy','Copy to…',f))+button('move','Move',f)+button('compress','Compress',f))
@@ -212,7 +212,7 @@
    case 'reset':layout={order:defaults,wide:[],hidden:[]};saveLayout();overview();return
    case 'settings':{
     const data=Object.fromEntries(Object.keys(cfg.settings).map(k=>[k,+val('setting'+k)]))
-    if(data.reportHour>=0&&!confirm('Enable daily reports using the configured AI provider?'))return
+    if(!demo&&data.reportHour>=0&&!confirm('Enable daily reports using the configured AI provider?'))return
     await call('settings',data);break
    }
    case 'profile':await call('profile',{pin,idle:+val('idle'),max:+val('max'),mac:val('mac').trim(),tags:val('tags'),smart:$('smart').checked});break
@@ -222,7 +222,7 @@
     const r=await call('notify')
     output(Object.entries(r).map(([k,ok])=>k+' · '+(ok?'Sent':'Failed')).join('\n')||'No delivery channels configured.');return
    }
-   case 'report':if(!confirm('Send fleet health readings and server names to your AI provider?'))return;await call('report');break
+   case 'report':if(!demo&&!confirm('Send fleet health readings and server names to your AI provider?'))return;await call('report');break
    case 'smart':output((await call('smart',{pin})).output);return
    case 'tool':{
     const kind=$('opKind')?.value||'Services',template=commands[kind][d],res=val('resource').trim()
@@ -235,7 +235,7 @@
    case 'browse':case 'folder':return browse(id==='browse'?val('opPath'):d,v)
    case 'upload':{
     const f=$('opUpload').files[0]
-    if(!f||f.size>2097152)throw Error('Choose a file up to 2 MiB.')
+    if(!f||f.size>(demo?1:2)*1048576)throw Error('Choose a file up to '+(demo?1:2)+' MiB.')
     const dest=path+'/'+f.name,data=encode(new Uint8Array(await f.arrayBuffer()))
     if(v!==epoch)return
     await file('write',{path:dest,data});break
@@ -281,7 +281,7 @@
     if(timer){clearInterval(timer);timer=null;el.textContent='Start live tail';return}
     el.textContent='Stop live tail';timer=setInterval(()=>run(readLogs),10000);return readLogs()
    case 'diagnose':
-    if(!logs.length||!confirm('Review the visible logs for secrets first. Send up to 24,000 characters to the AI provider?'))return
+    if(!logs.length||!demo&&!confirm('Review the visible logs for secrets first. Send up to 24,000 characters to the AI provider?'))return
     output((await call('diagnose',{logs:$('logRows').innerText.slice(0,24000)})).text);return
    case 'saveJob':{
     const kind=val('jobKind')
@@ -301,7 +301,7 @@
   try{await fn()}catch(e){notice.textContent=e.message}
   finally{if(el)el.disabled=false}
  }
- $('opsLaunch').onclick=()=>{if(!demo&&account.admin){dlg.showModal();run(load)}}
+ $('opsLaunch').onclick=()=>{if(account.admin){dlg.showModal();run(load)}}
  $('opClose').onclick=()=>dlg.close()
  $('opReload').onclick=()=>run(load)
  dlg.onclose=()=>{epoch++;clearInterval(timer);timer=null;main.innerHTML='';logs=[]}

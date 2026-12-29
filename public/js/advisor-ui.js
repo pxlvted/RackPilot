@@ -31,7 +31,7 @@
  const fleet=()=>demo?samples:real
  const current=()=>fleet().find(n=>n.pin===scope.value)
  const say=message=>$('notice').textContent=message
- function available(){return !demo&&can('advice')&&provider?.connected}
+ function available(){return can('advice')&&provider?.connected}
  function controls(){
   const busy=!!request
   for(const id of ['question','target','threads','newThread','localReport','removeThread','configureAI'])$(id).disabled=busy
@@ -43,7 +43,7 @@
   $('removeThread').hidden=!conversation
   $('configureAI').hidden=!account.admin||demo
   $('modelName').textContent=demo?'Demo mode':provider?.model||'Local reports only'
-  $('providerInfo').textContent=demo?'Exit demo to use AI chat.':!can('advice')?'Ask an administrator for assistant access.':
+  $('providerInfo').textContent=demo?'Simulated replies based on this fleet. No provider is contacted.':!can('advice')?'Ask an administrator for assistant access.':
    available()?'Messages and selected data go to '+new URL(provider.url).host+'. Never enter secrets.':
    account.admin?'Connect a Chat Completions endpoint to ask questions.':'An administrator needs to connect a provider.'
   box.disabled=busy||!available()
@@ -171,7 +171,7 @@
  async function load(){
   const stamp=++epoch
   const old=provider?.revision
-  if(demo||!can('advice')){
+  if(!can('advice')){
    provider=null;threadPicker.replaceChildren(new Option('New conversation',''));fresh();return
   }
   try{
@@ -230,7 +230,7 @@
    }
   }catch(e){alert(e.message)}
  }
- $('providerMenu').hidden=!account.admin
+ $('providerMenu').hidden=demo||!account.admin
  $('providerMenu').onclick=$('configureAI').onclick=configure
  $('cancelAnswer').onclick=()=>request?.abort()
  $('compose').onsubmit=async e=>{

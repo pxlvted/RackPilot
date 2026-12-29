@@ -143,31 +143,7 @@ async function api(a,user){
 }
 const accounts=require('./accounts')
 const root=require('node:path').resolve(__dirname,'..')
-const files={
- '/operations.js':'public/js/operations.js',
- '/operations.css':'public/css/operations.css',
- '/theme.js':'public/js/theme.js',
- '/theme.css':'public/css/theme.css',
- '/advisor-ui.js':'public/js/advisor-ui.js',
- '/advisor.css':'public/css/advisor.css',
- '/fleet.js':'public/js/fleet.js',
- '/monitor.css':'public/css/monitor.css',
- '/monitor.js':'public/js/monitor.js',
- '/access.js':'public/js/access.js',
- '/update-ui.js':'public/js/update-ui.js',
- '/update.css':'public/css/update.css',
- '/storage-ui.js':'public/js/storage-ui.js',
- '/overview-ui.js':'public/js/overview-ui.js',
- '/storage.css':'public/css/storage.css',
- '/overview.css':'public/css/overview.css',
- '/':'public/index.html',
- '/app.js':'public/js/app.js',
- '/console.css':'public/css/console.css',
- '/workspace.js':'public/js/workspace.js',
- '/icons.js':'node_modules/lucide/dist/umd/lucide.min.js',
- '/term.js':'node_modules/@xterm/xterm/lib/xterm.js',
- '/term.css':'node_modules/@xterm/xterm/css/xterm.css'
-}
+const files=require('./assets')
 const server=http.createServer(async(req,res)=>{
  res.setHeader('X-Frame-Options','DENY');res.setHeader('Cache-Control','no-store')
  if(req.headers.host!==addr){res.writeHead(403);return res.end()}
@@ -190,6 +166,11 @@ const server=http.createServer(async(req,res)=>{
   }
  }
  }catch(e){res.end(JSON.stringify({error:e.message}))}return
+ }
+ if(req.url==='/demo'){
+  if(!accounts.session(req)){res.writeHead(302,{Location:'/'});return res.end()}
+  res.setHeader('Content-Type','text/html; charset=utf-8')
+  return res.end(require('../scripts/demo').html(false))
  }
  if(!Object.hasOwn(files,req.url)){res.writeHead(404);return res.end()}
  res.setHeader('Content-Type',req.url.endsWith('js')?'application/javascript':req.url.endsWith('css')?'text/css':'text/html; charset=utf-8')
