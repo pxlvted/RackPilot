@@ -18,18 +18,22 @@ function showOverview(n,onLogs,initial='overview'){
  const empty=text=>'<p class="ov-empty">'+esc(text)+'</p>'
  dialog.classList.add('wide')
  modal(n.name,`<div class="ov-root">
-  <div class="ov-meta"><span>${esc(n.host)}${n.port?' · TCP '+esc(n.port):''}</span><span id="ovTime" role="status"></span>${can('nodes')?'<button type="button" id="ovRename">Rename server</button>':''}<button type="button" id="ovRefresh">Refresh</button></div>
+  <div class="ov-meta"><span>${esc(n.host)}${n.port?' · TCP '+esc(n.port):''}</span><span id="ovTime" role="status"></span>${can(account.servers?'rename':'nodes',n.pin)?'<button type="button" id="ovRename">Rename server</button>':''}<button type="button" id="ovRefresh">Refresh</button></div>
   <div class="ov-tabs">${Object.entries(tabs).map(([id,name])=>'<button type="button" data-panel="'+id+'">'+name+'</button>').join('')}</div>
   <p id="ovNotice" role="status" hidden></p>
   ${Object.keys(tabs).map(id=>'<div id="ov-'+id+'" class="ov-content" hidden></div>').join('')}
-  <div class="ov-actions">${n.job&&n.online&&onLogs?'<button type="button" id="ovLogs">Job logs</button>':''}
-   ${'<button type="button" id="ovRemove">Remove server</button>'}
+  <div class="ov-actions">${can('logs',n.pin)&&n.job&&n.online&&onLogs?'<button type="button" id="ovLogs">Job logs</button>':''}
+   ${can(account.servers?'remove':'nodes',n.pin)?'<button type="button" id="ovRemove">Remove server</button>':''}
   </div></div>`,null)
  const root=$('body').querySelector('.ov-root')
  const active=()=>dialog.open&&root.isConnected
  const refreshButton=$('ovRefresh')
  const notice=$('ovNotice')
  const displayTime=$('ovTime')
+ if(!can('storage',n.pin)){
+  root.querySelector('[data-panel=storage]').remove()
+  if(selected==='storage')selected='overview'
+ }
  const storage=$('ov-storage')
  const currentNode=()=>real.find(x=>x.pin===n.pin)||n
  function display(data){

@@ -293,13 +293,14 @@ const sim=(()=>{
     data.threads=[thread,...data.threads.filter(t=>t!==thread)].slice(0,10)
     return thread
    }
+   case 'accounts:servers':return samples
    case 'accounts:list':return data.users
    case 'auth:me':return {labels:{hostssh:'Terminal',jobs:'Jobs',logs:'Logs',nodes:'Servers',storage:'Storage',updates:'Updates',advice:'Assistant'},dependencies:{jobs:'logs'}}
    case 'accounts:delete':
     data.users=data.users.filter(u=>u.name!==a.name||!u.disabled);return {}
    case 'accounts:create':case 'accounts:edit':
     if(op==='accounts:create'&&data.users.some(u=>u.name.toLowerCase()===a.name.toLowerCase()))throw Error('Account already exists.')
-    data.users=data.users.filter(u=>u.name!==a.name).concat({name:a.name,rights:a.rights,disabled:a.disabled});return {}
+    data.users=data.users.filter(u=>u.name!==a.name).concat({name:a.name,rights:a.rights,servers:a.servers,disabled:a.disabled});return {}
    default:throw Error('This action is unavailable in the simulator.')
   }
   if(!data.updating)return {active:false,items:[]}

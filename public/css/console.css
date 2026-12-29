@@ -271,6 +271,12 @@ dialog:has(#directory){width:min(960px,96vw)}
 #directory h3{margin:0 auto 0 0}
 #directory .memberFields,#directory .rights{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}
 #directory .rights label{border:1px solid var(--line);border-radius:8px;padding:10px;cursor:pointer;font-weight:600}
+#directory [hidden]{display:none!important}
+#assignments input{width:auto}
+#serverRows{margin:12px 0;overflow-wrap:anywhere}
+.serverGrant{border:1px solid var(--line);border-radius:9px;padding:10px;margin-bottom:7px}
+.serverGrant>label{cursor:pointer;margin:0}
+.serverGrant:has(>label input:checked){border-color:var(--green)}
 #directory .rights small{margin-top:2px}
 #directory .memberActions{margin:14px 0 7px;border-top:1px solid var(--line);padding-top:12px}
 #directory .memberActions label{margin-right:auto}

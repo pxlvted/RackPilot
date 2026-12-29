@@ -36,7 +36,8 @@ function card(n){
  const run=state(n)==='Running'
  const status=n.checking?'Connecting':n.delayed?'Delayed':!n.online?'Offline':run?'Running':'Online'
  const badge=`<span class="status ${status}" title="${n.delayed&&n.lastSeen?'Last report '+esc(new Date(n.lastSeen).toLocaleTimeString()):status}">${status}</span>`
- const action=(op,glyph,label,disabled=false)=>`<button data-action="${op}" ${disabled?'disabled':''} title="${label}" aria-label="${label}">${icon(glyph)}<span>${label}</span></button>`
+ const required={logs:'logs',start:'jobs',ssh:'hostssh',password:'hostssh'}
+ const action=(op,glyph,label,disabled=false)=>required[op]&&!can(required[op],n.pin)?'':`<button data-action="${op}" ${disabled?'disabled':''} title="${label}" aria-label="${label}">${icon(glyph)}<span>${label}</span></button>`
  if(page!=='Cluster'){
   const jobs=page==='Workloads'
   const finished=jobs&&n.online&&!run
@@ -107,7 +108,7 @@ function matchesFilter(n,filter){
 }
 function visibleNodes(all){
  const query=$('search').value.trim().toLowerCase()
- const matches=all.filter(n=>inGroup(n)&&(page!=='Workloads'||(n.job&&(n.job.running||n.job.exit!==0||includeFinished||!n.online)))&&(page!=='Terminal'||demo||n.tunnel)&&
+ const matches=all.filter(n=>inGroup(n)&&(page!=='Workloads'||(n.job&&(n.job.running||n.job.exit!==0||includeFinished||!n.online)))&&(page!=='Terminal'||demo||n.tunnel&&can('hostssh',n.pin))&&
   [n.name,n.host,n.platform,...(n.gpus||[]).map(g=>g.name),page==='Workloads'?n.job.name:''].join(' ').toLowerCase().includes(query)&&
   matchesFilter(n,$('filter').value))
  return sortServers(matches)
@@ -297,7 +298,7 @@ $('grid').onclick=e=>{
     <button id="pauseLog" type="button">Pause</button>
     <button id="saveLog" type="button">Download</button>
    </div><div id="logConnection" role="status"></div><pre id="log" tabindex="0"></pre>`,
-   can('jobs')&&n.job.running&&!n.job.shared&&!n.job.updating?'Stop job':null,
+   can('jobs',pin)&&n.job.running&&!n.job.shared&&!n.job.updating?'Stop job':null,
    async()=>{await api('stop',{pin})})
   let reading=false,paused=false,output=''
   const connection=$('logConnection'),el=$('log'),field=$('grep')

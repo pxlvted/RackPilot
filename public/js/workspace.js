@@ -70,7 +70,7 @@ function quickSearch(){
    const current=(demo?samples:real).find(x=>x.pin===n.pin)
    if(current)showOverview(current,()=>showJobs(current))
   }})
-  if(can('hostssh')&&(demo||n.tunnel))entries.push({label:'SSH / '+n.name,hint:n.host,run:()=>{
+  if(can('hostssh',n.pin)&&(demo||n.tunnel))entries.push({label:'SSH / '+n.name,hint:n.host,run:()=>{
    const current=(demo?samples:real).find(x=>x.pin===n.pin)
    if(current)openShell(current)
   }})

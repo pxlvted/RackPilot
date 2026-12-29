@@ -46,7 +46,9 @@ async function run(n,a){
 const workerStatus=require('./worker-status')(n=>run(n,{op:'status'}))
 const hostSSH=require('./host-ssh')
 const hostCommands=new Set()
-const updates=require('./updates')(nodes,run,connect,n=>hostCommands.has(n.pin)||active?.readyState===1&&active.workerPin===n.pin)
+const terminals=new Set()
+const hasTerminal=pin=>[...terminals].some(ws=>ws.readyState===1&&ws.workerPin===pin)
+const updates=require('./updates')(nodes,run,connect,n=>hostCommands.has(n.pin)||hasTerminal(n.pin))
 async function register(n,password,name){
  const r=await run(n,{op:'status'})
  if(!r.name||r.error)throw Error('Worker identity check failed')
@@ -68,7 +70,7 @@ async function hostDrive(n,a){
  try{
   if(attach){
    if(hostCommands.has(n.pin)||updates.status().active||(await provision({op:'setup:status'})).active||
-     (await run(n,{op:'status'})).job?.running||active?.workerPin===n.pin&&active.readyState===1)
+     (await run(n,{op:'status'})).job?.running||hasTerminal(n.pin))
     throw Error('Finish jobs, updates, installations and terminal sessions before sharing a drive.')
   }
   const script=fs.readFileSync(__dirname+'/../scripts/linux/share-drive.sh','utf8').replace(/\r/g,'')+'\n'+(attach?'apply '+a.token+(a.mount===true?' mount':' share'):'share')+'\n'
@@ -96,9 +98,10 @@ async function api(a,user){
  if(a.op==='update')throw Error('Use the worker update panel')
  if(a.op==='pair')throw Error('Use SSH setup to link servers.')
  if(a.op?.startsWith('install:'))throw Error('Reload Rackpilot to use the standalone installer.')
- if(a.op==='list')return Promise.all(nodes.map(async n=>({...n,...await workerStatus.list(n),name:n.name,hostLogin:hostSSH.exists(n)})))
+ if(a.op==='accounts:servers'&&user?.admin)return nodes.map(({name,pin,host,port})=>({name,pin,host,port}))
+ if(a.op==='list')return Promise.all(nodes.filter(n=>accounts.visible(user,n.pin)).map(async n=>({...n,...await workerStatus.list(n),name:n.name,hostLogin:hostSSH.exists(n)})))
 
- if(a.op==='host:targets')return nodes.filter(n=>n.tunnel).map(n=>({
+ if(a.op==='host:targets')return nodes.filter(n=>n.tunnel&&accounts.can({user},'hostssh',n.pin)).map(n=>({
   name:n.name,pin:n.pin,host:n.host,port:n.port,username:n.tunnel.username,expected:n.tunnel.expected,
   hostLogin:hostSSH.exists(n),busy:sharing||updates.locked(n.pin)||hostCommands.has(n.pin)
  }))
@@ -136,7 +139,7 @@ async function api(a,user){
  }
  if(a.op==='drives:scan'||a.op==='drives:share')return hostDrive(n,a)
  if(['remove','start','stop'].includes(a.op)&&updates.locked(n.pin))throw Error('Worker update in progress')
- if(a.op==='remove'){operations.forget(n.pin);hostSSH.forget(n);if(active?.workerPin===n.pin)active.terminate();nodes.splice(nodes.indexOf(n),1);save('nodes',nodes);return {}}
+ if(a.op==='remove'){operations.forget(n.pin);hostSSH.forget(n);for(const ws of terminals)if(ws.workerPin===n.pin)ws.terminate();nodes.splice(nodes.indexOf(n),1);save('nodes',nodes);return {}}
  const result=await run(n,a)
  if(['start','stop','logs'].includes(a.op))workerStatus.remember(n,result)
  return result
@@ -180,8 +183,7 @@ const server=http.createServer(async(req,res)=>{
  }
  res.end(fs.readFileSync(root+'/'+files[req.url]))
 })
-let active
-const wss=new WebSocketServer({server,verifyClient:({origin:o,req})=>{const s=accounts.session(req);return !!s&&accounts.can(s,'hostssh')&&o===origin&&req.headers.host===addr}})
+const wss=new WebSocketServer({server,verifyClient:({origin:o,req})=>{const s=accounts.session(req);const n=nodes.find(x=>'/ssh/'+x.pin===req.url);return !!s&&!!n&&accounts.can(s,'hostssh',n.pin)&&o===origin&&req.headers.host===addr}})
 wss.on('connection',async(ws,req)=>{
  const n=nodes.find(x=>'/ssh/'+x.pin===req.url);if(!n)return ws.close()
  if(sharing||updates.locked(n.pin))return ws.close(1013,'Worker update in progress')
@@ -190,7 +192,11 @@ wss.on('connection',async(ws,req)=>{
  const actor=session.user.name
  let opened=false
  ws.once('close',()=>operations.audit(actor,'terminal',n.pin,opened?'closed':'failed'))
- active?.terminate();session.socket=ws;active=ws;ws.workerPin=n.pin
+ session.socket?.terminate()
+ session.socket=ws
+ ws.workerPin=n.pin
+ terminals.add(ws)
+ ws.once('close',()=>terminals.delete(ws))
  try{const c=await hostSSH.open(n);if(ws.readyState!==1)return c.end()
  ws.on('close',()=>c.end());c.on('close',()=>ws.close())
  c.shell({term:'xterm-256color',cols:100,rows:28},(err,s)=>{

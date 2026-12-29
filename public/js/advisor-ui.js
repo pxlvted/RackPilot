@@ -106,6 +106,7 @@
     draft.textContent='Review as job'
     draft.onclick=()=>{
      const host=current()
+     if(host&&!can('jobs',host.pin)){say('You cannot run jobs on this server.');return}
      if(!host?.online||host.delayed||host.job?.running){say('Select a specific idle server under Server context to review this job.');return}
      jobEditor(host,code)
     }

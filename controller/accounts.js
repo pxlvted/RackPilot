@@ -9,6 +9,7 @@ const groups={
  nodes:['Add, rename, provision and remove workers','remove','setup:inspect','setup:start','setup:status'],
  updates:['Update and restart workers','updates:start','updates:status','updates:restart']
 }
+const scopedOps={logs:['logs'],jobs:['start','stop'],hostssh:['host:exec','host:credential'],storage:['storage','drives:scan','drives:share'],rename:['nodes:rename'],remove:['remove']}
 const labels=Object.fromEntries(Object.entries(groups).map(([k,v])=>[k,v[0]]))
 const dependencies={jobs:'logs'}
 const file='accounts.json'
@@ -34,8 +35,24 @@ const cookie='rackpilot_'+Number(process.env.PORT||3080)
 function setCookie(res,id){
  res.setHeader('Set-Cookie',cookie+'='+id+'; Path=/; HttpOnly; SameSite=Strict; Max-Age='+(id?ttl/1000:0))
 }
-function profile({name,admin,rights,disabled}){return {name,admin,rights:rights.filter(k=>Object.hasOwn(groups,k)),disabled}}
-function can(s,key){return s.user.admin||s.user.rights.includes(key)}
+function profile({name,admin,rights,disabled,servers}){
+ return {name,admin,rights:rights.filter(k=>Object.hasOwn(groups,k)),disabled,servers}
+}
+function visible(user,pin){
+ return !user?.servers||typeof pin==='string'&&Object.hasOwn(user.servers,pin)
+}
+function can({user},key,pin){
+ if(user.admin)return true
+ if(!user.servers||key==='advice')return user.rights.includes(key)
+ return visible(user,pin)&&user.servers[pin].includes(key)
+}
+function assignments(input){
+ if(!input||typeof input!=='object'||Array.isArray(input))throw Error('Invalid server assignments')
+ return Object.fromEntries(Object.entries(input).map(([pin,keys])=>{
+  if(!/^[\w-]{43}$/.test(pin)||!Array.isArray(keys)||keys.some(k=>typeof k!=='string'||!Object.hasOwn(scopedOps,k)))throw Error('Invalid server permissions')
+  return [pin,[...new Set(keys.includes('jobs')?[...keys,'logs']:keys)]]
+ }))
+}
 function edit(a,admin=false){
  const {name,password}=a
  if(typeof name!=='string'||!/^[a-zA-Z0-9_.-]{1,40}$/.test(name))throw Error('Use 1–40 letters, numbers, dots, underscores or dashes.')
@@ -44,6 +61,8 @@ function edit(a,admin=false){
  const rights=admin?[]:a.rights
  if(!Array.isArray(rights)||rights.some(k=>typeof k!=='string'||!Object.hasOwn(groups,k)))throw Error('Invalid permissions')
  const user={...old,name,admin,disabled:!admin&&a.disabled===true,rights:[...new Set([...rights,...rights.map(k=>dependencies[k]).filter(Boolean)])]}
+ if(!admin&&a.servers!==undefined)user.servers=a.servers===null?undefined:assignments(a.servers)
+ if(user.servers&&rights.some(k=>k!=='advice'))throw Error('Choose permissions for each server')
  if(!old)user.historyId=crypto.randomUUID()
  if(!old||password){
   user.salt=random()
@@ -92,6 +111,7 @@ function dispatch(req,res,a,api){
   return require('./advisor').handle(s.user,a,res,()=>session(req)===s)
  }
  if(s.user.admin){
+  if(op==='accounts:servers')return api(a,s.user)
   if(op==='accounts:list'){
    const counts=new Map()
    for(const session of sessions.values())if(session.until>Date.now())
@@ -112,10 +132,14 @@ function dispatch(req,res,a,api){
   }
   if(op==='accounts:create'||op==='accounts:edit')return profile(edit(a))
  }
- if(op==='nodes:rename'&&can(s,'nodes'))return api(a)
- if(a.useSaved&&!can(s,'hostssh'))throw Error('Permission denied')
- if(['list','inventory'].includes(op)||Object.keys(groups).some(k=>can(s,k)&&groups[k].slice(1).includes(op)))return api(a)
+ if(op==='list'||op==='host:targets'&&(can(s,'hostssh')||Object.values(s.user.servers||{}).some(keys=>keys.includes('hostssh'))))return api(a,s.user)
+ if(visible(s.user,a.pin)&&(!a.useSaved||can(s,'hostssh',a.pin))){
+  if(op==='inventory')return api(a,s.user)
+  if(s.user.servers){
+   if(Object.entries(scopedOps).some(([key,ops])=>ops.includes(op)&&can(s,key,a.pin)))return api(a,s.user)
+  }else if(op==='nodes:rename'&&can(s,'nodes')||Object.keys(groups).some(k=>can(s,k)&&groups[k].slice(1).includes(op)))return api(a,s.user)
+ }
  res.statusCode=403
  throw Error('Permission denied')
 }
-module.exports={dispatch,session,can,setup:()=>users.length===0,profile}
+module.exports={dispatch,session,can,visible,setup:()=>users.length===0,profile}

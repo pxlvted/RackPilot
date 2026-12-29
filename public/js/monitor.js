@@ -123,7 +123,7 @@ $('incidents').onclick=e=>{
  const n=(demo?samples:real).find(n=>n.pin===pin)
  if(!n)return
  $('scope').value=pin;inspection=null;drawPlot()
- if(!n.online||n.delayed||!problem(n).includes('Job failed')||!can('logs'))return showOverview(n,()=>showJobs(n))
+ if(!n.online||n.delayed||!problem(n).includes('Job failed')||!can('logs',n.pin))return showOverview(n,()=>showJobs(n))
  showJobs(n)
 }
 const plot=$('plot')
