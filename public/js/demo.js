@@ -404,6 +404,13 @@ const sim=(()=>{
   const bar=document.createElement('section')
   bar.id='simBar'
   bar.innerHTML='<div><b>Sandbox</b><small>Local simulation · resets in <time id="simClock"></time></small></div><button id="simLab">Scenario lab</button><button id="simOutage">Inject outage</button><button id="simPause">Freeze readings</button><button id="simSkip">+ 15 min</button><button id="simReset">Reset now</button><small id="simStorage" hidden>Storage full. New changes last until reload.</small>'
+  if(standalone){
+   const link=document.createElement('a')
+   link.href='https://github.com/pxlvted/Serverdashboard#docker-on-linux'
+   link.textContent='Get Rackpilot'
+   link.style.color='inherit'
+   bar.append(link)
+  }
   document.querySelector('main').prepend(bar)
   $('simLab').onclick=()=>scenario()
   $('simOutage').onclick=()=>scenario('outage')

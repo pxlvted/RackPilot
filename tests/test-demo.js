@@ -40,6 +40,8 @@ async function test(){
   await p.goto(url)
   await p.waitForSelector('#simBar')
   const count=()=>p.locator('#grid article').count()
+  assert(await p.evaluate(()=>demo&&account.admin&&sim.standalone))
+  assert(await p.getByRole('link',{name:'Get Rackpilot'}).isVisible())
   assert.equal(await count(),6)
   await p.click('#simOutage')
   await p.click('#submit')

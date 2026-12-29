@@ -9,6 +9,7 @@ form{width:min(400px,100%);padding:32px;border-radius:12px;background:var(--card
 strong{color:var(--green);font-size:20px;letter-spacing:-.6px}h1{font-size:26px;margin:26px 0 12px}
 form{box-shadow:0 22px 80px #0004}input{padding:11px}label{display:grid;gap:8px;margin:18px 0}input,button{width:100%;min-width:0}
 p{color:var(--muted);line-height:1.5}
+.preview{display:block;text-align:center;margin-top:20px;color:var(--green);font-weight:600}
 </style><link rel="stylesheet" href="/theme.css">
 </head>
 <body><form method="post">
@@ -17,6 +18,7 @@ p{color:var(--muted);line-height:1.5}
 <label>Username<input name="username" required maxlength="40" autocomplete="username" autofocus></label>
 <label>Password<input name="password" type="password" required minlength="8" maxlength="256" autocomplete="current-password"></label>
 <p id="error" role="alert"></p><button class="primary">Sign in</button>
+<a class="preview" href="/demo">Try the demo without signing in</a>
 </form>
 <button type="button" id="themeSwitch" aria-label="Dark mode" aria-pressed="false"></button>
 <script>

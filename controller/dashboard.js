@@ -168,7 +168,6 @@ const server=http.createServer(async(req,res)=>{
  }catch(e){res.end(JSON.stringify({error:e.message}))}return
  }
  if(req.url==='/demo'){
-  if(!accounts.session(req)){res.writeHead(302,{Location:'/'});return res.end()}
   res.setHeader('Content-Type','text/html; charset=utf-8')
   return res.end(require('../scripts/demo').html(false))
  }
